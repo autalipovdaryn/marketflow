@@ -30,7 +30,7 @@ func (p *Processor) Start(ctx context.Context) {
 			}
 
 			// (we temporarily made a float for simplicity.)
-			//TODO: change float64 -> Int64: update.Pair
+			// TODO: change float64 -> Int64: update.Pair
 			p.log.Debug("received price update", slog.String("pair", string(update.Pair)), slog.Float64("price", update.Price))
 		}
 	}
