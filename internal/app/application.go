@@ -7,6 +7,7 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/exchange"
 	"github.com/autalipovdaryn/marketflow/internal/exchange/simulator"
+	"github.com/autalipovdaryn/marketflow/internal/market"
 	"github.com/autalipovdaryn/marketflow/internal/processing"
 )
 
@@ -23,7 +24,9 @@ func New(log *slog.Logger) *Application {
 func (app *Application) Run(ctx context.Context) {
 	updates := make(chan domain.PriceUpdate)
 
-	processor := processing.New(updates, app.log)
+	store := market.New()
+
+	processor := processing.New(updates, store, app.log)
 
 	manager := exchange.New()
 

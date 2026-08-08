@@ -5,17 +5,20 @@ import (
 	"log/slog"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
+	"github.com/autalipovdaryn/marketflow/internal/market"
 )
 
 type Processor struct {
 	log     *slog.Logger
 	updates chan domain.PriceUpdate
+	store   *market.Store
 }
 
-func New(updates chan domain.PriceUpdate, log *slog.Logger) *Processor {
+func New(updates chan domain.PriceUpdate, store *market.Store, log *slog.Logger) *Processor {
 	return &Processor{
 		log:     log,
 		updates: updates,
+		store:   store,
 	}
 }
 
@@ -28,6 +31,7 @@ func (p *Processor) Start(ctx context.Context) {
 			if !ok {
 				return
 			}
+			p.store.Update(update)
 
 			// (we temporarily made a float for simplicity.)
 			// TODO: change float64 -> Int64: update.Pair
