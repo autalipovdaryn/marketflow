@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"time"
@@ -33,11 +34,11 @@ func New(name string, endpoint string, updates chan<- domain.PriceUpdate, log *s
 	}
 }
 
-func (e *Exchange) Start(ctx context.Context) {
+func (e *Exchange) Start(ctx context.Context) error {
+	const op = "exchange.simulator.Start"
 	conn, err := net.Dial("tcp", e.endpoint)
 	if err != nil {
-		e.log.Error("failed to connect to exchange", slog.String("exchange", e.name), slog.Any("error", err))
-		return
+		return fmt.Errorf("%s: exchange %s: %w", op, e.name, err)
 	}
 	defer conn.Close()
 	e.log.Info("connected to exchange", slog.String("exchange", e.name), slog.String("endpoint", e.endpoint))
@@ -48,7 +49,7 @@ func (e *Exchange) Start(ctx context.Context) {
 	for scanner.Scan() {
 
 		if ctx.Err() != nil {
-			return
+			return nil
 		}
 
 		line := scanner.Bytes()
@@ -62,14 +63,16 @@ func (e *Exchange) Start(ctx context.Context) {
 			Price:     msg.Price,
 			Timestamp: time.UnixMilli(msg.Timestamp),
 		}
+
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case e.updates <- update:
 		}
 
 	}
 	if err := scanner.Err(); err != nil {
-		e.log.Error("scanner error", slog.String("exchange", e.name), slog.Any("error", err))
+		return fmt.Errorf("%s: exchange %s: %w", op, e.name, err)
 	}
+	return nil
 }
