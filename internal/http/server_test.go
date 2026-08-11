@@ -49,5 +49,4 @@ func TestServer(t *testing.T) {
 	if got != store.update {
 		t.Errorf("got %v; want %v", got, store.update)
 	}
-
 }

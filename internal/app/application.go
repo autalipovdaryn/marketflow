@@ -7,40 +7,39 @@ import (
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/exchange"
-	"github.com/autalipovdaryn/marketflow/internal/exchange/simulator"
 	"github.com/autalipovdaryn/marketflow/internal/http"
 	"github.com/autalipovdaryn/marketflow/internal/market"
 	"github.com/autalipovdaryn/marketflow/internal/processing"
 )
 
 type Application struct {
-	log *slog.Logger
-	wg  sync.WaitGroup
+	log       *slog.Logger
+	exchanges []exchange.Exchange
+
+	wg sync.WaitGroup
 }
 
-func New(log *slog.Logger) *Application {
+func New(log *slog.Logger, exchanges ...exchange.Exchange) *Application {
 	return &Application{
-		log: log,
+		exchanges: exchanges,
+		log:       log,
 	}
 }
 
 func (app *Application) Run(parentCtx context.Context) {
+	updates := make(chan domain.PriceUpdate)
 
 	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
-
-	updates := make(chan domain.PriceUpdate)
 
 	store := market.New()
 
 	processor := processing.New(updates, store, app.log)
 
 	manager := exchange.New()
-
-	exchange1 := simulator.New("exchange1", "127.0.0.1:40101", updates, app.log)
-
-	manager.Register("exchange1", exchange1)
-	// exgErrCh := manager.Errors()
+	for _, exchange := range app.exchanges {
+		manager.Register(exchange)
+	}
 
 	handler := http.New(store, app.log)
 
@@ -50,7 +49,7 @@ func (app *Application) Run(parentCtx context.Context) {
 	go func() {
 		defer app.wg.Done()
 		app.log.Info("manager start")
-		manager.Start(ctx)
+		manager.Start(ctx, updates)
 	}()
 
 	serverErr := make(chan error, 1)

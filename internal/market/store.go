@@ -21,7 +21,6 @@ func (s *Store) Update(update domain.PriceUpdate) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prices[update.Pair] = update
-
 }
 
 func (s *Store) Get(pair domain.Pair) (domain.PriceUpdate, bool) {

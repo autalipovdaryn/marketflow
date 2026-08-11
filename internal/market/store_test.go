@@ -21,7 +21,6 @@ func TestUpdateAndGet(t *testing.T) {
 	if update != price1 || !ok {
 		t.Errorf("got %v; want %v", update, price1)
 	}
-
 }
 
 func TestUpdateReplacesPreviousValue(t *testing.T) {
@@ -44,7 +43,6 @@ func TestUpdateReplacesPreviousValue(t *testing.T) {
 	if update != price2 || !ok {
 		t.Errorf("got %v; want %v", update, price2)
 	}
-
 }
 
 func TestGetUnknownPair(t *testing.T) {

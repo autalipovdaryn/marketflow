@@ -56,7 +56,6 @@ func TestGetPrice(t *testing.T) {
 	if got != store.update {
 		t.Errorf("got %v; want %v", got, store.update)
 	}
-
 }
 
 func TestGetPriceNotFound(t *testing.T) {
@@ -82,7 +81,6 @@ func TestGetPriceNotFound(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("got status code %d; want %d", rec.Code, http.StatusNotFound)
 	}
-
 }
 
 func TestGetPriceBadRequest(t *testing.T) {
@@ -108,7 +106,6 @@ func TestGetPriceBadRequest(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
 	}
-
 }
 
 func TestGetPriceMethodNotAllowed(t *testing.T) {

@@ -15,7 +15,6 @@ import (
 type Exchange struct {
 	name     string
 	log      *slog.Logger
-	updates  chan<- domain.PriceUpdate
 	endpoint string
 }
 
@@ -25,16 +24,19 @@ type message struct {
 	Timestamp int64   `json:"timestamp"`
 }
 
-func New(name string, endpoint string, updates chan<- domain.PriceUpdate, log *slog.Logger) *Exchange {
+func New(name string, endpoint string, log *slog.Logger) *Exchange {
 	return &Exchange{
 		name:     name,
 		log:      log,
-		updates:  updates,
 		endpoint: endpoint,
 	}
 }
 
-func (e *Exchange) Start(ctx context.Context) error {
+func (e *Exchange) Name() string {
+	return e.name
+}
+
+func (e *Exchange) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
 	const op = "exchange.simulator.Start"
 	conn, err := net.Dial("tcp", e.endpoint)
 	if err != nil {
@@ -42,6 +44,18 @@ func (e *Exchange) Start(ctx context.Context) error {
 	}
 	defer conn.Close()
 	e.log.Info("connected to exchange", slog.String("exchange", e.name), slog.String("endpoint", e.endpoint))
+
+	done := make(chan struct{})
+
+	go func() {
+		select {
+		case <-ctx.Done():
+			conn.Close()
+		case <-done:
+		}
+	}()
+
+	defer close(done)
 
 	var msg message
 	scanner := bufio.NewScanner(conn)
@@ -67,9 +81,12 @@ func (e *Exchange) Start(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case e.updates <- update:
+		case updates <- update:
 		}
 
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("%s: exchange %s: %w", op, e.name, err)

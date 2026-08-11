@@ -3,16 +3,13 @@ package exchange
 import (
 	"context"
 	"sync"
+
+	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
 type Manager struct {
-	registered []registeredExchange
-	errCh      chan ExchangeError
-}
-
-type registeredExchange struct {
-	name     string
-	exchange Exchange
+	exchanges []Exchange
+	errCh     chan ExchangeError
 }
 
 type ExchangeError struct {
@@ -22,29 +19,25 @@ type ExchangeError struct {
 
 func New() *Manager {
 	return &Manager{
-		registered: make([]registeredExchange, 0),
-		errCh:      make(chan ExchangeError),
+		exchanges: make([]Exchange, 0),
+		errCh:     make(chan ExchangeError),
 	}
 }
 
-func (m *Manager) Register(name string, exchange Exchange) {
-	registered := registeredExchange{
-		name:     name,
-		exchange: exchange,
-	}
-	m.registered = append(m.registered, registered)
+func (m *Manager) Register(exchange Exchange) {
+	m.exchanges = append(m.exchanges, exchange)
 }
 
-func (m *Manager) Start(ctx context.Context) {
+func (m *Manager) Start(ctx context.Context, updates chan<- domain.PriceUpdate) {
 	wg := sync.WaitGroup{}
-	for _, registered := range m.registered {
+	for _, exchange := range m.exchanges {
 		wg.Add(1)
-		go func(registered registeredExchange) {
+		go func(exchange Exchange) {
 			defer wg.Done()
-			err := registered.exchange.Start(ctx)
+			err := exchange.Start(ctx, updates)
 			if err != nil {
 				exgErr := ExchangeError{
-					ExchangeName: registered.name,
+					ExchangeName: exchange.Name(),
 					Err:          err,
 				}
 				select {
@@ -53,8 +46,7 @@ func (m *Manager) Start(ctx context.Context) {
 					return
 				}
 			}
-
-		}(registered)
+		}(exchange)
 	}
 	wg.Wait()
 }

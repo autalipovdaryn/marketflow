@@ -5,19 +5,25 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
 type fakeExchange struct {
-	err error
+	name string
+	err  error
 }
 
-func (f *fakeExchange) Start(ctx context.Context) error {
+func (f *fakeExchange) Name() string { return f.name }
+
+func (f *fakeExchange) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
 	return f.err
 }
 
-type blockingExchange struct{}
+type blockingExchange struct{ name string }
 
-func (f *blockingExchange) Start(ctx context.Context) error {
+func (f *blockingExchange) Name() string { return f.name }
+func (f *blockingExchange) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
 	<-ctx.Done()
 	return nil
 }
@@ -25,15 +31,18 @@ func (f *blockingExchange) Start(ctx context.Context) error {
 func TestManagerExchangeError(t *testing.T) {
 	expectedErr := errors.New("connection refused")
 
+	updates := make(chan domain.PriceUpdate)
+
 	exchange := &fakeExchange{
-		err: expectedErr,
+		name: "exchange1",
+		err:  expectedErr,
 	}
 
 	manager := New()
-	manager.Register("exchange1", exchange)
+	manager.Register(exchange)
 	ctx := context.Background()
 
-	go manager.Start(ctx)
+	go manager.Start(ctx, updates)
 
 	select {
 	case exchangeErr := <-manager.Errors():
@@ -53,20 +62,21 @@ func TestManagerExchangeError(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("timeout waiting for exchange error")
 	}
-
 }
 
 func TestManagerWaitsForExchange(t *testing.T) {
+	updates := make(chan domain.PriceUpdate)
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	manager := New()
-	manager.Register("exchange1", &blockingExchange{})
+	manager.Register(&blockingExchange{name: "exchange1"})
 
 	done := make(chan struct{})
 
 	go func() {
-		manager.Start(ctx)
+		manager.Start(ctx, updates)
 		close(done)
 	}()
 

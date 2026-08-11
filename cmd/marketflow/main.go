@@ -8,12 +8,15 @@ import (
 	"syscall"
 
 	"github.com/autalipovdaryn/marketflow/internal/app"
+	"github.com/autalipovdaryn/marketflow/internal/exchange/simulator"
 )
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	app := app.New(log)
+	exchange1 := simulator.New("exchange1", "127.0.0.1:40101", log)
+
+	app := app.New(log, exchange1)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)

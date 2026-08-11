@@ -1,8 +1,13 @@
 package exchange
 
-import "context"
+import (
+	"context"
+
+	"github.com/autalipovdaryn/marketflow/internal/domain"
+)
 
 // Exchange represents a market data source.
 type Exchange interface {
-	Start(ctx context.Context) error
+	Name() string
+	Start(ctx context.Context, updates chan<- domain.PriceUpdate) error
 }
