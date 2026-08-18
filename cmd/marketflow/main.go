@@ -15,8 +15,9 @@ func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	exchange1 := simulator.New("exchange1", "127.0.0.1:40101", log)
+	exchange2 := simulator.New("exchange2", "127.0.0.1:40102", log)
 
-	app := app.New(log, exchange1)
+	app := app.New(log, exchange1, exchange2)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)

@@ -10,13 +10,15 @@ import (
 )
 
 type fakeExchange struct {
-	name string
-	err  error
+	name    string
+	err     error
+	started chan string
 }
 
 func (f *fakeExchange) Name() string { return f.name }
 
 func (f *fakeExchange) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
+	f.started <- f.name
 	return f.err
 }
 
@@ -28,14 +30,56 @@ func (f *blockingExchange) Start(ctx context.Context, updates chan<- domain.Pric
 	return nil
 }
 
+func TestManagerMultipleExchanges(t *testing.T) {
+	exchange1 := &fakeExchange{
+		name:    "exchange1",
+		started: make(chan string, 1),
+	}
+
+	exchange2 := &fakeExchange{
+		name:    "exchange2",
+		started: make(chan string, 1),
+	}
+
+	manager := New()
+	manager.Register(exchange1)
+	manager.Register(exchange2)
+
+	updates := make(chan domain.PriceUpdate)
+
+	go manager.Start(context.Background(), updates)
+
+	started := make(map[string]bool)
+
+	for range 2 {
+		select {
+		case name := <-exchange1.started:
+			started[name] = true
+		case name := <-exchange2.started:
+			started[name] = true
+		case <-time.After(time.Second):
+			t.Fatal("timeout waiting for exchanges to start")
+		}
+	}
+
+	if !started["exchange1"] {
+		t.Error("exchange1 was not started")
+	}
+
+	if !started["exchange2"] {
+		t.Error("exchange2 was not started")
+	}
+}
+
 func TestManagerExchangeError(t *testing.T) {
 	expectedErr := errors.New("connection refused")
 
 	updates := make(chan domain.PriceUpdate)
 
 	exchange := &fakeExchange{
-		name: "exchange1",
-		err:  expectedErr,
+		name:    "exchange1",
+		err:     expectedErr,
+		started: make(chan string, 1),
 	}
 
 	manager := New()
