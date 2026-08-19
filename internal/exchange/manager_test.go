@@ -3,11 +3,70 @@ package exchange
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
+
+type reconnectExchange struct {
+	name     string
+	started  chan struct{}
+	attempts int
+}
+
+func (r *reconnectExchange) Name() string { return r.name }
+
+func (r *reconnectExchange) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
+	r.attempts++
+
+	if r.attempts == 1 {
+		return errors.New("connection refused")
+	}
+
+	close(r.started)
+
+	<-ctx.Done()
+	return nil
+}
+
+func TestManagerReconnect(t *testing.T) {
+	exchange1 := &reconnectExchange{
+		name:    "reconnectExchange",
+		started: make(chan struct{}),
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	updates := make(chan domain.PriceUpdate)
+
+	done := make(chan struct{})
+
+	manager := New(slog.Default())
+	manager.sleep = func(ctx context.Context, d time.Duration) bool { return true }
+	manager.Register(exchange1)
+
+	go func() {
+		manager.Start(ctx, updates)
+		close(done)
+	}()
+
+	select {
+	case <-exchange1.started:
+		cancel()
+	case <-time.After(time.Second * 2):
+		t.Fatal("exchange was not restarted")
+	}
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("manager did not stop")
+	}
+
+}
 
 type fakeExchange struct {
 	name    string
@@ -19,15 +78,8 @@ func (f *fakeExchange) Name() string { return f.name }
 
 func (f *fakeExchange) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
 	f.started <- f.name
-	return f.err
-}
-
-type blockingExchange struct{ name string }
-
-func (f *blockingExchange) Name() string { return f.name }
-func (f *blockingExchange) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
 	<-ctx.Done()
-	return nil
+	return f.err
 }
 
 func TestManagerMultipleExchanges(t *testing.T) {
@@ -41,13 +93,21 @@ func TestManagerMultipleExchanges(t *testing.T) {
 		started: make(chan string, 1),
 	}
 
-	manager := New()
+	manager := New(slog.Default())
 	manager.Register(exchange1)
 	manager.Register(exchange2)
 
 	updates := make(chan domain.PriceUpdate)
 
-	go manager.Start(context.Background(), updates)
+	done := make(chan struct{})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go func() {
+		manager.Start(ctx, updates)
+		close(done)
+	}()
 
 	started := make(map[string]bool)
 
@@ -69,52 +129,30 @@ func TestManagerMultipleExchanges(t *testing.T) {
 	if !started["exchange2"] {
 		t.Error("exchange2 was not started")
 	}
-}
 
-func TestManagerExchangeError(t *testing.T) {
-	expectedErr := errors.New("connection refused")
-
-	updates := make(chan domain.PriceUpdate)
-
-	exchange := &fakeExchange{
-		name:    "exchange1",
-		err:     expectedErr,
-		started: make(chan string, 1),
-	}
-
-	manager := New()
-	manager.Register(exchange)
-	ctx := context.Background()
-
-	go manager.Start(ctx, updates)
+	cancel()
 
 	select {
-	case exchangeErr := <-manager.Errors():
-		if exchangeErr.ExchangeName != "exchange1" {
-			t.Errorf("got exchange %q; want %q",
-				exchangeErr.ExchangeName,
-				"exchange1",
-			)
-		}
-
-		if !errors.Is(exchangeErr.Err, expectedErr) {
-			t.Errorf("got error %v; want %v",
-				exchangeErr.Err,
-				expectedErr,
-			)
-		}
+	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("timeout waiting for exchange error")
+		t.Fatal("manager did not stop")
 	}
 }
 
+type blockingExchange struct{ name string }
+
+func (f *blockingExchange) Name() string { return f.name }
+func (f *blockingExchange) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
+	<-ctx.Done()
+	return nil
+}
 func TestManagerWaitsForExchange(t *testing.T) {
 	updates := make(chan domain.PriceUpdate)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	manager := New()
+	manager := New(slog.Default())
 	manager.Register(&blockingExchange{name: "exchange1"})
 
 	done := make(chan struct{})

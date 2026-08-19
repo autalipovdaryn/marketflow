@@ -2,25 +2,54 @@ package exchange
 
 import (
 	"context"
+	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
 type Manager struct {
+	log       *slog.Logger
 	exchanges []Exchange
-	errCh     chan ExchangeError
+	sleep     func(ctx context.Context, d time.Duration) bool
 }
 
-type ExchangeError struct {
-	ExchangeName string
-	Err          error
-}
-
-func New() *Manager {
+func New(log *slog.Logger) *Manager {
 	return &Manager{
+		log:       log,
 		exchanges: make([]Exchange, 0),
-		errCh:     make(chan ExchangeError),
+		sleep: func(ctx context.Context, d time.Duration) bool {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(d):
+				return true
+			}
+		},
+	}
+}
+
+func (m *Manager) runExchange(ctx context.Context, exchange Exchange, updates chan<- domain.PriceUpdate) {
+	for {
+		err := exchange.Start(ctx, updates)
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err == nil {
+			continue
+		}
+		m.log.Error(
+			"exchange start error",
+			slog.String("exchange", exchange.Name()),
+			slog.Any("error", err),
+		)
+
+		if !m.sleep(ctx, 5*time.Second) {
+			return
+		}
 	}
 }
 
@@ -34,23 +63,8 @@ func (m *Manager) Start(ctx context.Context, updates chan<- domain.PriceUpdate) 
 		wg.Add(1)
 		go func(exchange Exchange) {
 			defer wg.Done()
-			err := exchange.Start(ctx, updates)
-			if err != nil {
-				exgErr := ExchangeError{
-					ExchangeName: exchange.Name(),
-					Err:          err,
-				}
-				select {
-				case m.errCh <- exgErr:
-				case <-ctx.Done():
-					return
-				}
-			}
+			m.runExchange(ctx, exchange, updates)
 		}(exchange)
 	}
 	wg.Wait()
-}
-
-func (m *Manager) Errors() <-chan ExchangeError {
-	return m.errCh
 }

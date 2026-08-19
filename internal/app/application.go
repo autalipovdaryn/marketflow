@@ -36,7 +36,7 @@ func (app *Application) Run(parentCtx context.Context) {
 
 	processor := processing.New(updates, store, app.log)
 
-	manager := exchange.New()
+	manager := exchange.New(app.log)
 	for _, exchange := range app.exchanges {
 		manager.Register(exchange)
 	}
@@ -70,9 +70,6 @@ func (app *Application) Run(parentCtx context.Context) {
 	select {
 	case <-ctx.Done():
 		app.log.Info("shutdown requested")
-	case exgErr := <-manager.Errors():
-		app.log.Error("exchange manager error", slog.String("exchange", exgErr.ExchangeName), slog.Any("error", exgErr.Err))
-		cancel()
 	case err := <-serverErr:
 		if err != nil {
 			app.log.Error("server error", slog.Any("error", err))
