@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/exchange"
@@ -34,7 +35,9 @@ func (app *Application) Run(parentCtx context.Context) {
 
 	store := market.New()
 
-	processor := processing.New(updates, store, app.log)
+	validator := processing.NewValidator(time.Second * 5)
+
+	processor := processing.New(updates, store, *validator, app.log)
 
 	manager := exchange.New(app.log)
 	for _, exchange := range app.exchanges {

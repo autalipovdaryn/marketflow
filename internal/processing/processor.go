@@ -9,16 +9,18 @@ import (
 )
 
 type Processor struct {
-	log     *slog.Logger
-	updates chan domain.PriceUpdate
-	store   *market.Store
+	log       *slog.Logger
+	updates   chan domain.PriceUpdate
+	store     *market.Store
+	validator Validator
 }
 
-func New(updates chan domain.PriceUpdate, store *market.Store, log *slog.Logger) *Processor {
+func New(updates chan domain.PriceUpdate, store *market.Store, validator Validator, log *slog.Logger) *Processor {
 	return &Processor{
-		log:     log,
-		updates: updates,
-		store:   store,
+		log:       log,
+		updates:   updates,
+		store:     store,
+		validator: validator,
 	}
 }
 
@@ -31,11 +33,20 @@ func (p *Processor) Start(ctx context.Context) {
 			if !ok {
 				return
 			}
-			p.store.Update(update)
 
-			// (we temporarily made a float for simplicity.)
-			// TODO: change float64 -> Int64: update.Pair
-			p.log.Debug("received price update", slog.String("pair", string(update.Pair)), slog.Float64("price", update.Price), slog.String("exchange", string(update.Exchange)))
+			if err := p.validator.Validate(update); err != nil {
+				p.log.Warn(
+					"invalid price update",
+					slog.String("pair", string(update.Pair)),
+					slog.String("exchange", string(update.Exchange)),
+					slog.Float64("price", update.Price),
+					slog.Time("timestamp", update.Timestamp),
+					slog.Any("error", err),
+				)
+				continue
+			}
+
+			p.store.Update(update)
 		}
 	}
 }
