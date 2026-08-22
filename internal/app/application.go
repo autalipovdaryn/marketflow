@@ -37,7 +37,9 @@ func (app *Application) Run(parentCtx context.Context) {
 
 	validator := processing.NewValidator(time.Second * 5)
 
-	processor := processing.New(updates, store, *validator, app.log)
+	deduplicator := processing.NewDeduplicator()
+
+	processor := processing.New(updates, store, *validator, deduplicator, app.log)
 
 	manager := exchange.New(app.log)
 	for _, exchange := range app.exchanges {

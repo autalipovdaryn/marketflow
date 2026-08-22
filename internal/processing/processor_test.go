@@ -2,6 +2,7 @@ package processing
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"testing"
 	"time"
@@ -9,6 +10,10 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/market"
 )
+
+func newTestLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
 
 func waitForUpdate(t *testing.T, store *market.Store, pair domain.Pair) domain.PriceUpdate {
 	t.Helper()
@@ -27,6 +32,23 @@ func waitForUpdate(t *testing.T, store *market.Store, pair domain.Pair) domain.P
 	return domain.PriceUpdate{}
 }
 
+func waitForExpectedUpdate(t *testing.T, store *market.Store, expected domain.PriceUpdate) {
+	t.Helper()
+
+	deadline := time.Now().Add(time.Second)
+
+	for time.Now().Before(deadline) {
+		update, ok := store.Get(expected.Pair)
+		if ok && update == expected {
+			return
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	t.Fatalf("timeout waiting for update %+v", expected)
+}
+
 func TestProcessor_ValidUpdate(t *testing.T) {
 
 	update := domain.PriceUpdate{
@@ -38,11 +60,13 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 
 	store := market.New()
 
+	deduplicator := NewDeduplicator()
+
 	validator := NewValidator(5 * time.Second)
 
 	updates := make(chan domain.PriceUpdate)
 
-	processor := New(updates, store, *validator, slog.Default())
+	processor := New(updates, store, *validator, deduplicator, newTestLogger())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -61,21 +85,24 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 
 }
 
-func TestProcessor_InvalidUpdate(t *testing.T) {
-	invalidUpdate := domain.PriceUpdate{
+func TestProcessor_DuplicateUpdate(t *testing.T) {
+
+	update1 := domain.PriceUpdate{
 		Pair:      "BTCUSDT",
-		Exchange:  "binance",
-		Price:     -100,
+		Exchange:  "exchange1",
+		Price:     100101,
 		Timestamp: time.Now(),
 	}
 
 	store := market.New()
 
+	deduplicator := NewDeduplicator()
+
 	validator := NewValidator(5 * time.Second)
 
 	updates := make(chan domain.PriceUpdate)
 
-	processor := New(updates, store, *validator, slog.Default())
+	processor := New(updates, store, *validator, deduplicator, newTestLogger())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -84,17 +111,109 @@ func TestProcessor_InvalidUpdate(t *testing.T) {
 		processor.Start(ctx)
 	}()
 
-	updates <- invalidUpdate
+	updates <- update1
 
-	time.Sleep(10 * time.Millisecond)
+	gotUpdate := waitForUpdate(t, store, update1.Pair)
 
-	if _, ok := store.Get(invalidUpdate.Pair); ok {
-		t.Fatal("invalid update was written to store")
+	if gotUpdate != update1 {
+		t.Fatalf("got update %+v, want %+v", gotUpdate, update1)
+	}
+
+	duplicate := domain.PriceUpdate{
+		Pair:      "BTCUSDT",
+		Exchange:  "exchange1",
+		Price:     100101,
+		Timestamp: time.Now().Add(4 * time.Second),
+	}
+
+	marker := domain.PriceUpdate{
+		Pair:      "ETHUSDT",
+		Exchange:  "exchange1",
+		Price:     3000,
+		Timestamp: time.Now(),
+	}
+
+	updates <- duplicate
+	updates <- marker
+
+	waitForExpectedUpdate(t, store, marker)
+
+	gotUpdate, ok := store.Get(update1.Pair)
+	if !ok {
+		t.Fatal("expected BTCUSDT in store")
+	}
+
+	if gotUpdate != update1 {
+		t.Fatalf(
+			"duplicate changed store: got %+v; want %+v",
+			gotUpdate,
+			update1,
+		)
+	}
+
+}
+
+func TestProcessor_NotDuplicateUpdates(t *testing.T) {
+
+	update1 := domain.PriceUpdate{
+		Pair:      "BTCUSDT",
+		Exchange:  "exchange1",
+		Price:     100101,
+		Timestamp: time.Now(),
+	}
+
+	store := market.New()
+
+	deduplicator := NewDeduplicator()
+
+	validator := NewValidator(5 * time.Second)
+
+	updates := make(chan domain.PriceUpdate)
+
+	processor := New(updates, store, *validator, deduplicator, newTestLogger())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go func() {
+		processor.Start(ctx)
+	}()
+
+	updates <- update1
+
+	waitForExpectedUpdate(t, store, update1)
+	gotUpdate, ok := store.Get(update1.Pair)
+	if !ok {
+		t.Fatal("expected BTCUSDT in store")
+	}
+
+	if gotUpdate != update1 {
+		t.Fatalf("got update %+v, want %+v", gotUpdate, update1)
+	}
+
+	update2 := domain.PriceUpdate{
+		Pair:      "BTCUSDT",
+		Exchange:  "exchange1",
+		Price:     100100,
+		Timestamp: time.Now().Add(4 * time.Second),
+	}
+
+	updates <- update2
+
+	waitForExpectedUpdate(t, store, update2)
+	gotUpdate, ok = store.Get(update2.Pair)
+	if !ok {
+		t.Fatal("expected BTCUSDT in store")
+	}
+
+	if gotUpdate != update2 {
+		t.Fatalf("got update %+v, want %+v", gotUpdate, update2)
 	}
 
 }
 
 func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
+
 	invalidUpdate := domain.PriceUpdate{
 		Pair:      "BTCUSDT",
 		Exchange:  "binance",
@@ -113,7 +232,9 @@ func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
 	validator := NewValidator(5 * time.Second)
 	updates := make(chan domain.PriceUpdate)
 
-	processor := New(updates, store, *validator, slog.Default())
+	deduplicator := NewDeduplicator()
+
+	processor := New(updates, store, *validator, deduplicator, newTestLogger())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

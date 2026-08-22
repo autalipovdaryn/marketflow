@@ -9,18 +9,20 @@ import (
 )
 
 type Processor struct {
-	log       *slog.Logger
-	updates   chan domain.PriceUpdate
-	store     *market.Store
-	validator Validator
+	log          *slog.Logger
+	updates      chan domain.PriceUpdate
+	store        *market.Store
+	deduplicator *Deduplicator
+	validator    Validator
 }
 
-func New(updates chan domain.PriceUpdate, store *market.Store, validator Validator, log *slog.Logger) *Processor {
+func New(updates chan domain.PriceUpdate, store *market.Store, validator Validator, deduplicator *Deduplicator, log *slog.Logger) *Processor {
 	return &Processor{
-		log:       log,
-		updates:   updates,
-		store:     store,
-		validator: validator,
+		log:          log,
+		updates:      updates,
+		store:        store,
+		validator:    validator,
+		deduplicator: deduplicator,
 	}
 }
 
@@ -42,6 +44,17 @@ func (p *Processor) Start(ctx context.Context) {
 					slog.Float64("price", update.Price),
 					slog.Time("timestamp", update.Timestamp),
 					slog.Any("error", err),
+				)
+				continue
+			}
+
+			if p.deduplicator.IsDuplicate(update) {
+				p.log.Debug(
+					"duplicate update",
+					slog.String("pair", string(update.Pair)),
+					slog.String("exchange", string(update.Exchange)),
+					slog.Float64("price", update.Price),
+					slog.Time("timestamp", update.Timestamp),
 				)
 				continue
 			}
