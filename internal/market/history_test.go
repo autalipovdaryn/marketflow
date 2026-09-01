@@ -91,7 +91,7 @@ func TestHistory_SeparateExchanges(t *testing.T) {
 	updates := history.Get(update1.Exchange, update1.Pair)
 
 	if len(updates) != 1 {
-		t.Errorf("did not write in history; exchange %v; pair %v", update1.Exchange, update1.Pair)
+		t.Fatalf("got %d updates; want 1", len(updates))
 	}
 
 	if updates[0] != update1 {
@@ -101,7 +101,7 @@ func TestHistory_SeparateExchanges(t *testing.T) {
 	updates = history.Get(update2.Exchange, update2.Pair)
 
 	if len(updates) != 1 {
-		t.Errorf("did not write in history; exchange %v; pair %v", update2.Exchange, update2.Pair)
+		t.Fatalf("got %d updates; want 1", len(updates))
 	}
 
 	if updates[0] != update2 {
@@ -264,5 +264,124 @@ func TestHistory_ConcurrentAccess(t *testing.T) {
 	updates2 := history.Get(price2.Exchange, price2.Pair)
 	if len(updates2) != 10 {
 		t.Fatalf("got %d updates for exchange2; want 10", len(updates2))
+	}
+}
+
+func TestHistory_AcceptsOutOfOrderUpdateInsideWindow(t *testing.T) {
+	base := time.Now()
+
+	update1 := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100000,
+		Timestamp: base.Add(50 * time.Second),
+	}
+
+	update2 := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100100,
+		Timestamp: base.Add(30 * time.Second),
+	}
+
+	history := NewHistory(time.Minute)
+
+	history.Add(update1)
+	history.Add(update2)
+
+	updates := history.Get(update1.Exchange, update1.Pair)
+
+	if len(updates) != 2 {
+		t.Fatalf("got %d updates; want 2", len(updates))
+	}
+
+	if updates[0] != update2 {
+		t.Errorf("got %v; want %v", updates[0], update2)
+	}
+
+	if updates[1] != update1 {
+		t.Errorf("got %v; want %v", updates[1], update1)
+	}
+}
+
+func TestHistory_DropsOutOfOrderUpdateOutsideWindow(t *testing.T) {
+	base := time.Now()
+
+	latest := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100000,
+		Timestamp: base.Add(2 * time.Minute),
+	}
+
+	late := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     99900,
+		Timestamp: base,
+	}
+
+	history := NewHistory(time.Minute)
+
+	history.Add(latest)
+	history.Add(late)
+
+	updates := history.Get(latest.Exchange, latest.Pair)
+
+	if len(updates) != 1 {
+		t.Fatalf("got %d updates; want 1", len(updates))
+	}
+
+	if updates[0] != latest {
+		t.Errorf("got %v; want %v", updates[0], latest)
+	}
+}
+
+func TestHistory_KeepsUpdatesSortedByTimestamp(t *testing.T) {
+	base := time.Now()
+
+	update1 := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100200,
+		Timestamp: base.Add(20 * time.Second),
+	}
+
+	update2 := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100300,
+		Timestamp: base.Add(30 * time.Second),
+	}
+
+	update3 := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100100,
+		Timestamp: base.Add(10 * time.Second),
+	}
+
+	history := NewHistory(time.Minute)
+
+	history.Add(update1)
+	history.Add(update2)
+	history.Add(update3)
+
+	updates := history.Get(update1.Exchange, update1.Pair)
+
+	if len(updates) != 3 {
+		t.Fatalf("got %d updates; want 3", len(updates))
+	}
+
+	if updates[0] != update3 {
+		t.Errorf("updates[0] = %v; want %v", updates[0], update3)
+	}
+
+	if updates[1] != update1 {
+		t.Errorf("updates[1] = %v; want %v", updates[1], update1)
+	}
+
+	if updates[2] != update2 {
+		t.Errorf("updates[2] = %v; want %v", updates[2], update2)
 	}
 }
