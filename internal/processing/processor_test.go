@@ -15,13 +15,18 @@ func newTestLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-func waitForUpdate(t *testing.T, store *market.Store, pair domain.Pair) domain.PriceUpdate {
+func waitForUpdate(
+	t *testing.T,
+	store *market.Store,
+	exchange domain.Exchange,
+	pair domain.Pair,
+) domain.PriceUpdate {
 	t.Helper()
 
 	deadline := time.Now().Add(time.Second)
 
 	for time.Now().Before(deadline) {
-		if update, ok := store.Get(pair); ok {
+		if update, ok := store.Get(exchange, pair); ok {
 			return update
 		}
 
@@ -32,13 +37,17 @@ func waitForUpdate(t *testing.T, store *market.Store, pair domain.Pair) domain.P
 	return domain.PriceUpdate{}
 }
 
-func waitForExpectedUpdate(t *testing.T, store *market.Store, expected domain.PriceUpdate) {
+func waitForExpectedUpdate(
+	t *testing.T,
+	store *market.Store,
+	expected domain.PriceUpdate,
+) {
 	t.Helper()
 
 	deadline := time.Now().Add(time.Second)
 
 	for time.Now().Before(deadline) {
-		update, ok := store.Get(expected.Pair)
+		update, ok := store.Get(expected.Exchange, expected.Pair)
 		if ok && update == expected {
 			return
 		}
@@ -50,7 +59,6 @@ func waitForExpectedUpdate(t *testing.T, store *market.Store, expected domain.Pr
 }
 
 func TestProcessor_ValidUpdate(t *testing.T) {
-
 	update := domain.PriceUpdate{
 		Pair:      "BTCUSDT",
 		Exchange:  "exchange1",
@@ -59,34 +67,38 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 	}
 
 	store := market.New()
-
 	deduplicator := NewDeduplicator()
-
 	validator := NewValidator(5 * time.Second)
-
 	updates := make(chan domain.PriceUpdate)
 
-	processor := New(updates, store, *validator, deduplicator, newTestLogger())
+	processor := New(
+		updates,
+		store,
+		*validator,
+		deduplicator,
+		newTestLogger(),
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	go func() {
-		processor.Start(ctx)
-	}()
+	go processor.Start(ctx)
 
 	updates <- update
 
-	gotUpdate := waitForUpdate(t, store, update.Pair)
+	gotUpdate := waitForUpdate(
+		t,
+		store,
+		update.Exchange,
+		update.Pair,
+	)
 
 	if gotUpdate != update {
 		t.Fatalf("got update %+v, want %+v", gotUpdate, update)
 	}
-
 }
 
 func TestProcessor_DuplicateUpdate(t *testing.T) {
-
 	update1 := domain.PriceUpdate{
 		Pair:      "BTCUSDT",
 		Exchange:  "exchange1",
@@ -95,25 +107,31 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 	}
 
 	store := market.New()
-
 	deduplicator := NewDeduplicator()
-
 	validator := NewValidator(5 * time.Second)
-
 	updates := make(chan domain.PriceUpdate)
 
-	processor := New(updates, store, *validator, deduplicator, newTestLogger())
+	processor := New(
+		updates,
+		store,
+		*validator,
+		deduplicator,
+		newTestLogger(),
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	go func() {
-		processor.Start(ctx)
-	}()
+	go processor.Start(ctx)
 
 	updates <- update1
 
-	gotUpdate := waitForUpdate(t, store, update1.Pair)
+	gotUpdate := waitForUpdate(
+		t,
+		store,
+		update1.Exchange,
+		update1.Pair,
+	)
 
 	if gotUpdate != update1 {
 		t.Fatalf("got update %+v, want %+v", gotUpdate, update1)
@@ -138,7 +156,7 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 
 	waitForExpectedUpdate(t, store, marker)
 
-	gotUpdate, ok := store.Get(update1.Pair)
+	gotUpdate, ok := store.Get(update1.Exchange, update1.Pair)
 	if !ok {
 		t.Fatal("expected BTCUSDT in store")
 	}
@@ -150,11 +168,9 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 			update1,
 		)
 	}
-
 }
 
 func TestProcessor_NotDuplicateUpdates(t *testing.T) {
-
 	update1 := domain.PriceUpdate{
 		Pair:      "BTCUSDT",
 		Exchange:  "exchange1",
@@ -163,26 +179,28 @@ func TestProcessor_NotDuplicateUpdates(t *testing.T) {
 	}
 
 	store := market.New()
-
 	deduplicator := NewDeduplicator()
-
 	validator := NewValidator(5 * time.Second)
-
 	updates := make(chan domain.PriceUpdate)
 
-	processor := New(updates, store, *validator, deduplicator, newTestLogger())
+	processor := New(
+		updates,
+		store,
+		*validator,
+		deduplicator,
+		newTestLogger(),
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	go func() {
-		processor.Start(ctx)
-	}()
+	go processor.Start(ctx)
 
 	updates <- update1
 
 	waitForExpectedUpdate(t, store, update1)
-	gotUpdate, ok := store.Get(update1.Pair)
+
+	gotUpdate, ok := store.Get(update1.Exchange, update1.Pair)
 	if !ok {
 		t.Fatal("expected BTCUSDT in store")
 	}
@@ -201,7 +219,8 @@ func TestProcessor_NotDuplicateUpdates(t *testing.T) {
 	updates <- update2
 
 	waitForExpectedUpdate(t, store, update2)
-	gotUpdate, ok = store.Get(update2.Pair)
+
+	gotUpdate, ok = store.Get(update2.Exchange, update2.Pair)
 	if !ok {
 		t.Fatal("expected BTCUSDT in store")
 	}
@@ -209,11 +228,9 @@ func TestProcessor_NotDuplicateUpdates(t *testing.T) {
 	if gotUpdate != update2 {
 		t.Fatalf("got update %+v, want %+v", gotUpdate, update2)
 	}
-
 }
 
 func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
-
 	invalidUpdate := domain.PriceUpdate{
 		Pair:      "BTCUSDT",
 		Exchange:  "binance",
@@ -230,11 +247,16 @@ func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
 
 	store := market.New()
 	validator := NewValidator(5 * time.Second)
+	deduplicator := NewDeduplicator()
 	updates := make(chan domain.PriceUpdate)
 
-	deduplicator := NewDeduplicator()
-
-	processor := New(updates, store, *validator, deduplicator, newTestLogger())
+	processor := New(
+		updates,
+		store,
+		*validator,
+		deduplicator,
+		newTestLogger(),
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -244,13 +266,21 @@ func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
 	updates <- invalidUpdate
 	updates <- validUpdate
 
-	gotUpdate := waitForUpdate(t, store, validUpdate.Pair)
+	gotUpdate := waitForUpdate(
+		t,
+		store,
+		validUpdate.Exchange,
+		validUpdate.Pair,
+	)
 
 	if gotUpdate != validUpdate {
 		t.Fatalf("got update %+v, want %+v", gotUpdate, validUpdate)
 	}
 
-	if _, ok := store.Get(invalidUpdate.Pair); ok {
+	if _, ok := store.Get(
+		invalidUpdate.Exchange,
+		invalidUpdate.Pair,
+	); ok {
 		t.Fatal("invalid update was written to store")
 	}
 }

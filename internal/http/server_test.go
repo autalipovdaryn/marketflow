@@ -27,26 +27,64 @@ func TestServer(t *testing.T) {
 	testServer := httptest.NewServer(server.srv.Handler)
 	defer testServer.Close()
 
-	resp, err := http.Get(testServer.URL + "/api/v1/prices/BTCUSDT")
+	resp, err := http.Get(
+		testServer.URL + "/api/v1/prices/exchange1/BTCUSDT",
+	)
 	if err != nil {
 		t.Fatalf("failed to send request: %v", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		t.Errorf("got status %d; want %d;", resp.StatusCode, http.StatusOK)
+		t.Errorf(
+			"got status %d; want %d",
+			resp.StatusCode,
+			http.StatusOK,
+		)
 	}
 
 	if contentType := resp.Header.Get("Content-Type"); contentType != "application/json" {
-		t.Errorf("got Content-Type %s; want %s", contentType, "application/json")
+		t.Errorf(
+			"got Content-Type %q; want %q",
+			contentType,
+			"application/json",
+		)
 	}
 
 	var got domain.PriceUpdate
-	if err = json.NewDecoder(resp.Body).Decode(&got); err != nil {
+
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 
 	if got != store.update {
 		t.Errorf("got %v; want %v", got, store.update)
+	}
+}
+
+func TestServer_MethodNotAllowed(t *testing.T) {
+	store := &fakeStore{
+		exists: true,
+	}
+
+	handler := New(store, slog.Default())
+	server := NewServer(handler, ":8080")
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/prices/exchange1/BTCUSDT",
+		nil,
+	)
+
+	rec := httptest.NewRecorder()
+
+	server.srv.Handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf(
+			"got status %d; want %d",
+			rec.Code,
+			http.StatusMethodNotAllowed,
+		)
 	}
 }

@@ -10,7 +10,10 @@ import (
 )
 
 type PriceStore interface {
-	Get(pair domain.Pair) (domain.PriceUpdate, bool)
+	Get(
+		exchange domain.Exchange,
+		pair domain.Pair,
+	) (domain.PriceUpdate, bool)
 }
 
 type Handler struct {
@@ -26,20 +29,23 @@ func New(store PriceStore, log *slog.Logger) *Handler {
 }
 
 func (h *Handler) GetPrice(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	exchange := strings.TrimSpace(r.PathValue("exchange"))
+	pair := strings.TrimSpace(r.PathValue("pair"))
+
+	if exchange == "" {
+		http.Error(w, "exchange is required", http.StatusBadRequest)
 		return
 	}
-
-	pair := r.PathValue("pair")
-	pair = strings.TrimSpace(pair)
 
 	if pair == "" {
-		http.Error(w, "pair is require", http.StatusBadRequest)
+		http.Error(w, "pair is required", http.StatusBadRequest)
 		return
 	}
 
-	update, ok := h.store.Get(domain.Pair(pair))
+	update, ok := h.store.Get(
+		domain.Exchange(exchange),
+		domain.Pair(pair),
+	)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -48,7 +54,15 @@ func (h *Handler) GetPrice(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if err := json.NewEncoder(w).Encode(update); err != nil {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		h.log.Error("write message to client error", slog.Any("error", err))
+		h.log.Error(
+			"write response error",
+			slog.Any("error", err),
+		)
+
+		http.Error(
+			w,
+			http.StatusText(http.StatusInternalServerError),
+			http.StatusInternalServerError,
+		)
 	}
 }
