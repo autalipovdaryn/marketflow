@@ -7,7 +7,7 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
-func TestUpdateAndGet(t *testing.T) {
+func TestStore_UpdateAndGet(t *testing.T) {
 	store := New()
 	price1 := domain.PriceUpdate{
 		Pair:     "BTCUSDT",
@@ -23,7 +23,7 @@ func TestUpdateAndGet(t *testing.T) {
 	}
 }
 
-func TestUpdateReplacesPreviousValue(t *testing.T) {
+func TestStore_UpdateReplacesPreviousValue(t *testing.T) {
 	store := New()
 	price1 := domain.PriceUpdate{
 		Pair:     "BTCUSDT",
@@ -45,7 +45,7 @@ func TestUpdateReplacesPreviousValue(t *testing.T) {
 	}
 }
 
-func TestGetUnknownPair(t *testing.T) {
+func TestStore_GetUnknownPair(t *testing.T) {
 	store := New()
 
 	_, ok := store.Get("Unknown")
@@ -54,7 +54,7 @@ func TestGetUnknownPair(t *testing.T) {
 	}
 }
 
-func TestConcurrentAccess(t *testing.T) {
+func TestStore_ConcurrentAccess(t *testing.T) {
 	store := New()
 
 	price1 := domain.PriceUpdate{
