@@ -35,11 +35,13 @@ func (app *Application) Run(parentCtx context.Context) {
 
 	store := market.New()
 
+	history := market.NewHistory(time.Minute)
+
 	validator := processing.NewValidator(time.Second * 5)
 
 	deduplicator := processing.NewDeduplicator()
 
-	processor := processing.New(updates, store, *validator, deduplicator, app.log)
+	processor := processing.New(updates, store, history, *validator, deduplicator, app.log)
 
 	manager := exchange.New(app.log)
 	for _, exchange := range app.exchanges {

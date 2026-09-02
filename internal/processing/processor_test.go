@@ -70,10 +70,12 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 	deduplicator := NewDeduplicator()
 	validator := NewValidator(5 * time.Second)
 	updates := make(chan domain.PriceUpdate)
+	history := market.NewHistory(time.Minute)
 
 	processor := New(
 		updates,
 		store,
+		history,
 		*validator,
 		deduplicator,
 		newTestLogger(),
@@ -96,6 +98,15 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 	if gotUpdate != update {
 		t.Fatalf("got update %+v, want %+v", gotUpdate, update)
 	}
+
+	historyUpdates := history.Get(update.Exchange, update.Pair)
+	if len(historyUpdates) != 1 {
+		t.Fatalf("got %d; want %d", len(historyUpdates), 1)
+	}
+
+	if historyUpdates[0] != update {
+		t.Fatalf("got %v; want %v", historyUpdates[0], update)
+	}
 }
 
 func TestProcessor_DuplicateUpdate(t *testing.T) {
@@ -110,10 +121,12 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 	deduplicator := NewDeduplicator()
 	validator := NewValidator(5 * time.Second)
 	updates := make(chan domain.PriceUpdate)
+	history := market.NewHistory(time.Minute)
 
 	processor := New(
 		updates,
 		store,
+		history,
 		*validator,
 		deduplicator,
 		newTestLogger(),
@@ -168,6 +181,16 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 			update1,
 		)
 	}
+
+	historyUpdates := history.Get(update1.Exchange, update1.Pair)
+	if len(historyUpdates) != 1 {
+		t.Fatalf("got %d; want %d", len(historyUpdates), 1)
+	}
+
+	if historyUpdates[0] != update1 {
+		t.Fatalf("got %v; want %v", historyUpdates[0], update1)
+	}
+
 }
 
 func TestProcessor_NotDuplicateUpdates(t *testing.T) {
@@ -182,10 +205,12 @@ func TestProcessor_NotDuplicateUpdates(t *testing.T) {
 	deduplicator := NewDeduplicator()
 	validator := NewValidator(5 * time.Second)
 	updates := make(chan domain.PriceUpdate)
+	history := market.NewHistory(time.Minute)
 
 	processor := New(
 		updates,
 		store,
+		history,
 		*validator,
 		deduplicator,
 		newTestLogger(),
@@ -228,6 +253,23 @@ func TestProcessor_NotDuplicateUpdates(t *testing.T) {
 	if gotUpdate != update2 {
 		t.Fatalf("got update %+v, want %+v", gotUpdate, update2)
 	}
+
+	historyUpdates := history.Get(
+		update1.Exchange,
+		update1.Pair,
+	)
+
+	if len(historyUpdates) != 2 {
+		t.Fatalf("got %d history updates; want 2", len(historyUpdates))
+	}
+
+	if historyUpdates[0] != update1 {
+		t.Fatalf("got first update %+v; want %+v", historyUpdates[0], update1)
+	}
+
+	if historyUpdates[1] != update2 {
+		t.Fatalf("got second update %+v; want %+v", historyUpdates[1], update2)
+	}
 }
 
 func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
@@ -249,10 +291,12 @@ func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
 	validator := NewValidator(5 * time.Second)
 	deduplicator := NewDeduplicator()
 	updates := make(chan domain.PriceUpdate)
+	history := market.NewHistory(time.Minute)
 
 	processor := New(
 		updates,
 		store,
+		history,
 		*validator,
 		deduplicator,
 		newTestLogger(),
@@ -282,5 +326,17 @@ func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
 		invalidUpdate.Pair,
 	); ok {
 		t.Fatal("invalid update was written to store")
+	}
+
+	historyUpdates := history.Get(
+		invalidUpdate.Exchange,
+		invalidUpdate.Pair,
+	)
+
+	if len(historyUpdates) != 0 {
+		t.Fatalf(
+			"invalid update was written to history: got %d updates",
+			len(historyUpdates),
+		)
 	}
 }

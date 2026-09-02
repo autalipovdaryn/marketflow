@@ -14,15 +14,17 @@ type Processor struct {
 	store        *market.Store
 	deduplicator *Deduplicator
 	validator    Validator
+	history      *market.History
 }
 
-func New(updates chan domain.PriceUpdate, store *market.Store, validator Validator, deduplicator *Deduplicator, log *slog.Logger) *Processor {
+func New(updates chan domain.PriceUpdate, store *market.Store, history *market.History, validator Validator, deduplicator *Deduplicator, log *slog.Logger) *Processor {
 	return &Processor{
 		log:          log,
 		updates:      updates,
 		store:        store,
 		validator:    validator,
 		deduplicator: deduplicator,
+		history:      history,
 	}
 }
 
@@ -60,6 +62,7 @@ func (p *Processor) Start(ctx context.Context) {
 			}
 
 			p.store.Update(update)
+			p.history.Add(update)
 		}
 	}
 }
