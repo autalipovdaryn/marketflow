@@ -70,10 +70,12 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 	deduplicator := NewDeduplicator()
 	validator := NewValidator(5 * time.Second)
 	updates := make(chan domain.PriceUpdate)
+	persist := make(chan domain.PriceUpdate, 10)
 	history := market.NewHistory(time.Minute)
 
 	processor := New(
 		updates,
+		persist,
 		store,
 		history,
 		*validator,
@@ -107,6 +109,10 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 	if historyUpdates[0] != update {
 		t.Fatalf("got %v; want %v", historyUpdates[0], update)
 	}
+
+	if u := <-persist; u != update {
+		t.Fatalf("got update %+v, want %+v", u, update)
+	}
 }
 
 func TestProcessor_DuplicateUpdate(t *testing.T) {
@@ -121,10 +127,12 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 	deduplicator := NewDeduplicator()
 	validator := NewValidator(5 * time.Second)
 	updates := make(chan domain.PriceUpdate)
+	persist := make(chan domain.PriceUpdate, 10)
 	history := market.NewHistory(time.Minute)
 
 	processor := New(
 		updates,
+		persist,
 		store,
 		history,
 		*validator,
@@ -191,6 +199,14 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 		t.Fatalf("got %v; want %v", historyUpdates[0], update1)
 	}
 
+	if u := <-persist; u != update1 {
+		t.Fatalf("first persisted update = %+v; want %+v", u, update1)
+	}
+
+	if u := <-persist; u != marker {
+		t.Fatalf("second persisted update = %+v; want %+v", u, marker)
+	}
+
 }
 
 func TestProcessor_NotDuplicateUpdates(t *testing.T) {
@@ -205,10 +221,12 @@ func TestProcessor_NotDuplicateUpdates(t *testing.T) {
 	deduplicator := NewDeduplicator()
 	validator := NewValidator(5 * time.Second)
 	updates := make(chan domain.PriceUpdate)
+	persist := make(chan domain.PriceUpdate, 10)
 	history := market.NewHistory(time.Minute)
 
 	processor := New(
 		updates,
+		persist,
 		store,
 		history,
 		*validator,
@@ -288,13 +306,15 @@ func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
 	}
 
 	store := market.New()
-	validator := NewValidator(5 * time.Second)
 	deduplicator := NewDeduplicator()
+	validator := NewValidator(5 * time.Second)
 	updates := make(chan domain.PriceUpdate)
+	persist := make(chan domain.PriceUpdate, 10)
 	history := market.NewHistory(time.Minute)
 
 	processor := New(
 		updates,
+		persist,
 		store,
 		history,
 		*validator,
@@ -338,5 +358,8 @@ func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
 			"invalid update was written to history: got %d updates",
 			len(historyUpdates),
 		)
+	}
+	if u := <-persist; u != validUpdate {
+		t.Fatalf("got update %+v, want %+v", u, validUpdate)
 	}
 }
