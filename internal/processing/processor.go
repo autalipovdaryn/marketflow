@@ -9,9 +9,9 @@ import (
 )
 
 type Processor struct {
-	log     *slog.Logger
-	updates <-chan domain.PriceUpdate
-	persist chan<- domain.PriceUpdate
+	log       *slog.Logger
+	updates   <-chan domain.PriceUpdate
+	processed chan<- domain.PriceUpdate
 
 	store        *market.Store
 	deduplicator *Deduplicator
@@ -19,11 +19,11 @@ type Processor struct {
 	history      *market.History
 }
 
-func New(updates <-chan domain.PriceUpdate, persist chan<- domain.PriceUpdate, store *market.Store, history *market.History, validator Validator, deduplicator *Deduplicator, log *slog.Logger) *Processor {
+func New(updates <-chan domain.PriceUpdate, processed chan<- domain.PriceUpdate, store *market.Store, history *market.History, validator Validator, deduplicator *Deduplicator, log *slog.Logger) *Processor {
 	return &Processor{
 		log:          log,
 		updates:      updates,
-		persist:      persist,
+		processed:    processed,
 		store:        store,
 		validator:    validator,
 		deduplicator: deduplicator,
@@ -70,7 +70,7 @@ func (p *Processor) Start(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case p.persist <- update:
+			case p.processed <- update:
 			}
 		}
 	}
