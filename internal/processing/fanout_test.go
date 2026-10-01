@@ -2,164 +2,262 @@ package processing
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
-func TestFanOut_ForwardsUpdate(t *testing.T) {
+type fakeLatestPublisher struct {
+	mu      sync.Mutex
+	updates []domain.PriceUpdate
+}
 
-	update := domain.PriceUpdate{
-		Exchange:  "exchange1",
-		Pair:      "BTCUSDT",
-		Price:     100000,
-		Timestamp: time.Now(),
-	}
+func (f *fakeLatestPublisher) Publish(update domain.PriceUpdate) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
-	postgres := make(chan domain.PriceUpdate)
-	updates := make(chan domain.PriceUpdate)
+	f.updates = append(f.updates, update)
+}
+
+func (f *fakeLatestPublisher) Updates() []domain.PriceUpdate {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	result := make([]domain.PriceUpdate, len(f.updates))
+	copy(result, f.updates)
+
+	return result
+}
+
+func TestFanOut_ForwardsUpdateToBothDownstreams(t *testing.T) {
+	postgres := make(chan domain.PriceUpdate, 1)
+	latest := &fakeLatestPublisher{}
+
+	fanout := NewFanOut(postgres, latest)
+
+	updates := make(chan domain.PriceUpdate, 1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	fanout := NewFanOut(postgres)
+	go fanout.Start(ctx, updates)
 
-	go func() {
-		fanout.Start(ctx, updates)
-	}()
+	update := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100,
+		Timestamp: time.Now(),
+	}
 
 	updates <- update
 
-	res := <-postgres
-	if res != update {
-		t.Fatalf("got: %v; want: %v", res, update)
+	select {
+	case got := <-postgres:
+		if got != update {
+			t.Fatalf(
+				"unexpected postgres update: got %+v, want %+v",
+				got,
+				update,
+			)
+		}
+
+	case <-time.After(time.Second):
+		t.Fatal("timeout waiting for postgres update")
 	}
 
+	deadline := time.Now().Add(time.Second)
+
+	for time.Now().Before(deadline) {
+		got := latest.Updates()
+
+		if len(got) == 1 {
+			if got[0] != update {
+				t.Fatalf(
+					"unexpected latest update: got %+v, want %+v",
+					got[0],
+					update,
+				)
+			}
+
+			return
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	t.Fatal("timeout waiting for latest publisher update")
 }
 
 func TestFanOut_ForwardsMultipleUpdates(t *testing.T) {
-	update1 := domain.PriceUpdate{
-		Exchange:  "exchange1",
-		Pair:      "BTCUSDT",
-		Price:     100000,
-		Timestamp: time.Now(),
-	}
+	const count = 3
 
-	update2 := domain.PriceUpdate{
-		Exchange:  "exchange1",
-		Pair:      "ETHUSDT",
-		Price:     3000,
-		Timestamp: time.Now(),
-	}
+	postgres := make(chan domain.PriceUpdate, count)
+	latest := &fakeLatestPublisher{}
 
-	update3 := domain.PriceUpdate{
-		Exchange:  "exchange2",
-		Pair:      "BTCUSDT",
-		Price:     100101,
-		Timestamp: time.Now(),
-	}
+	fanout := NewFanOut(postgres, latest)
 
-	postgres := make(chan domain.PriceUpdate)
-	updates := make(chan domain.PriceUpdate)
+	updates := make(chan domain.PriceUpdate, count)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	fanout := NewFanOut(postgres)
+	go fanout.Start(ctx, updates)
 
-	go func() {
-		fanout.Start(ctx, updates)
-	}()
-
-	go func() {
-		updates <- update1
-		updates <- update2
-		updates <- update3
-	}()
-
-	res1 := <-postgres
-	if res1 != update1 {
-		t.Fatalf("got: %v; want: %v", res1, update1)
+	expected := []domain.PriceUpdate{
+		{
+			Exchange:  "exchange1",
+			Pair:      "BTCUSDT",
+			Price:     100,
+			Timestamp: time.Now(),
+		},
+		{
+			Exchange:  "exchange1",
+			Pair:      "ETHUSDT",
+			Price:     3000,
+			Timestamp: time.Now(),
+		},
+		{
+			Exchange:  "exchange2",
+			Pair:      "BTCUSDT",
+			Price:     101,
+			Timestamp: time.Now(),
+		},
 	}
 
-	res2 := <-postgres
-	if res2 != update2 {
-		t.Fatalf("got: %v; want: %v", res2, update2)
+	for _, update := range expected {
+		updates <- update
 	}
 
-	res3 := <-postgres
-	if res3 != update3 {
-		t.Fatalf("got: %v; want: %v", res3, update3)
+	for i, want := range expected {
+		select {
+		case got := <-postgres:
+			if got != want {
+				t.Fatalf(
+					"unexpected postgres update at index %d: got %+v, want %+v",
+					i,
+					got,
+					want,
+				)
+			}
+
+		case <-time.After(time.Second):
+			t.Fatalf(
+				"timeout waiting for postgres update at index %d",
+				i,
+			)
+		}
 	}
 
+	deadline := time.Now().Add(time.Second)
+
+	for time.Now().Before(deadline) {
+		got := latest.Updates()
+
+		if len(got) == len(expected) {
+			for i := range expected {
+				if got[i] != expected[i] {
+					t.Fatalf(
+						"unexpected latest update at index %d: got %+v, want %+v",
+						i,
+						got[i],
+						expected[i],
+					)
+				}
+			}
+
+			return
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	t.Fatalf(
+		"timeout waiting for latest publisher updates: got %d, want %d",
+		len(latest.Updates()),
+		len(expected),
+	)
 }
 
 func TestFanOut_StopsOnInputClose(t *testing.T) {
-	update := domain.PriceUpdate{
-		Exchange:  "exchange1",
-		Pair:      "BTCUSDT",
-		Price:     100000,
-		Timestamp: time.Now(),
-	}
+	postgres := make(chan domain.PriceUpdate, 1)
+	latest := &fakeLatestPublisher{}
 
-	postgres := make(chan domain.PriceUpdate)
+	fanout := NewFanOut(postgres, latest)
+
 	updates := make(chan domain.PriceUpdate)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := context.Background()
 
-	fanout := NewFanOut(postgres)
+	done := make(chan struct{})
 
-	fanoutDone := make(chan struct{})
 	go func() {
-		defer close(fanoutDone)
+		defer close(done)
 		fanout.Start(ctx, updates)
 	}()
 
-	updates <- update
-
-	res := <-postgres
-	if res != update {
-		t.Fatalf("got: %v; want: %v", res, update)
-	}
-
 	close(updates)
-	select {
-	case <-fanoutDone:
-	case <-time.After(time.Second):
-		t.Fatal("fan out did not stopped after close input chanel")
-	}
 
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("FanOut did not stop after input channel was closed")
+	}
 }
 
 func TestFanOut_StopsOnContextCancel(t *testing.T) {
-	update := domain.PriceUpdate{
-		Exchange:  "exchange1",
-		Pair:      "BTCUSDT",
-		Price:     100000,
-		Timestamp: time.Now(),
-	}
-
 	postgres := make(chan domain.PriceUpdate)
-	updates := make(chan domain.PriceUpdate)
+	latest := &fakeLatestPublisher{}
+
+	fanout := NewFanOut(postgres, latest)
+
+	updates := make(chan domain.PriceUpdate, 1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	fanout := NewFanOut(postgres)
+	done := make(chan struct{})
 
-	fanoutDone := make(chan struct{})
 	go func() {
-		defer close(fanoutDone)
+		defer close(done)
 		fanout.Start(ctx, updates)
 	}()
 
+	update := domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100,
+		Timestamp: time.Now(),
+	}
+
 	updates <- update
 
+	deadline := time.Now().Add(time.Second)
+
+	for time.Now().Before(deadline) {
+		got := latest.Updates()
+
+		if len(got) == 1 {
+			break
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	if len(latest.Updates()) != 1 {
+		t.Fatal("latest publisher did not receive update before postgres block")
+	}
+
+	// FanOut теперь должен быть заблокирован на:
+	//
+	//     f.postgres <- update
+	//
+	// потому что postgres unbuffered и reader отсутствует.
 	cancel()
+
 	select {
-	case <-fanoutDone:
+	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("fan out did not stopped after cancel context")
+		t.Fatal("FanOut did not stop after context cancellation")
 	}
 }

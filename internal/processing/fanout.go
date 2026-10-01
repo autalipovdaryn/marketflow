@@ -6,13 +6,19 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
-type FanOut struct {
-	postgres chan<- domain.PriceUpdate
+type LatestPublisher interface {
+	Publish(update domain.PriceUpdate)
 }
 
-func NewFanOut(postgres chan<- domain.PriceUpdate) *FanOut {
+type FanOut struct {
+	postgres chan<- domain.PriceUpdate
+	latest   LatestPublisher
+}
+
+func NewFanOut(postgres chan<- domain.PriceUpdate, latest LatestPublisher) *FanOut {
 	return &FanOut{
 		postgres: postgres,
+		latest:   latest,
 	}
 }
 
@@ -25,6 +31,9 @@ func (f *FanOut) Start(ctx context.Context, updates <-chan domain.PriceUpdate) {
 			if !ok {
 				return
 			}
+
+			f.latest.Publish(update)
+
 			select {
 			case <-ctx.Done():
 				return
