@@ -11,62 +11,102 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/market"
 	"github.com/autalipovdaryn/marketflow/internal/processing"
 	"github.com/autalipovdaryn/marketflow/internal/storage/postgres"
+	redisstorage "github.com/autalipovdaryn/marketflow/internal/storage/redis"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 )
 
 type Application struct {
 	log         *slog.Logger
 	exchanges   []exchange.Exchange
 	databaseURL string
+	redisAddr   string
 }
 
-func New(log *slog.Logger, databaseURL string, exchanges ...exchange.Exchange) *Application {
+func New(log *slog.Logger, databaseURL string, redisAddr string, exchanges ...exchange.Exchange) *Application {
 	return &Application{
 		exchanges:   exchanges,
 		log:         log,
 		databaseURL: databaseURL,
+		redisAddr:   redisAddr,
 	}
+}
+
+func (app *Application) connectDB(ctx context.Context) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, app.databaseURL)
+	if err != nil {
+		return nil, err
+	}
+
+	pingCtx, pingCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer pingCancel()
+	if err = pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+
+	return pool, nil
+}
+
+func (app *Application) connectRedis(ctx context.Context) (*redis.Client, error) {
+	client := redis.NewClient(&redis.Options{
+		Addr: app.redisAddr,
+	})
+
+	pingCtx, pingCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer pingCancel()
+
+	if err := client.Ping(pingCtx).Err(); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+
+	return client, nil
 }
 
 func (app *Application) Run(parentCtx context.Context) {
 	updates := make(chan domain.PriceUpdate)
-	persist := make(chan domain.PriceUpdate)
+	processed := make(chan domain.PriceUpdate)
+	postgresCh := make(chan domain.PriceUpdate)
 
 	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, app.databaseURL)
+	pool, err := app.connectDB(ctx)
 	if err != nil {
 		app.log.Error("DB connection error", slog.Any("error", err))
 		return
 	}
 	defer pool.Close()
 
-	pingCtx, pingCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer pingCancel()
-	if err = pool.Ping(pingCtx); err != nil {
-		app.log.Error("DB connection error", slog.Any("error", err))
+	redisClient, err := app.connectRedis(ctx)
+	if err != nil {
+		app.log.Error("redis connection error", slog.Any("error", err))
 		return
 	}
+	defer redisClient.Close()
 
-	repo := postgres.New(pool)
+	postgresRepo := postgres.New(pool)
+	redisRepo := redisstorage.New(redisClient)
 
-	batchWriter, err := processing.NewBatchWriter(repo, 100, 10*time.Second)
+	batchWriter, err := processing.NewBatchWriter(postgresRepo, 100, 10*time.Second)
 	if err != nil {
 		app.log.Error("Batch Writer init error", slog.Any("error", err))
 		return
 	}
 	batchWriterFailed := false
 
-	store := market.New()
+	latestWriter := processing.NewLatestWriter(redisRepo, time.Second, app.log)
 
+	store := market.New()
 	history := market.NewHistory(time.Minute)
 
 	validator := processing.NewValidator(time.Second * 5)
-
 	deduplicator := processing.NewDeduplicator()
 
-	processor := processing.New(updates, persist, store, history, *validator, deduplicator, app.log)
+	processor := processing.New(updates, processed, store, history, *validator, deduplicator, app.log)
+
+	fanout := processing.NewFanOut(postgresCh, latestWriter)
 
 	manager := exchange.New(app.log)
 	for _, exchange := range app.exchanges {
@@ -74,13 +114,11 @@ func (app *Application) Run(parentCtx context.Context) {
 	}
 
 	handler := http.New(store, app.log)
-
 	server := http.NewServer(handler, ":8080")
 
 	managerCtx, stopManager := context.WithCancel(ctx)
 	managerDone := make(chan struct{})
 	defer stopManager()
-
 	go func() {
 		defer close(managerDone)
 
@@ -92,26 +130,38 @@ func (app *Application) Run(parentCtx context.Context) {
 	defer stopBatchWriter()
 	batchWriterDone := make(chan struct{})
 	batchWriterErr := make(chan error, 1)
-
 	go func() {
 		defer close(batchWriterDone)
-
 		app.log.Info("batch writer start")
-		batchWriterErr <- batchWriter.Start(batchWriterCtx, persist)
+		batchWriterErr <- batchWriter.Start(batchWriterCtx, postgresCh)
+	}()
+
+	latestWriterCtx, stopLatestWriter := context.WithCancel(context.Background())
+	defer stopLatestWriter()
+	latestWriterDone := make(chan struct{})
+	go func() {
+		defer close(latestWriterDone)
+		latestWriter.Start(latestWriterCtx)
 	}()
 
 	serverErr := make(chan error, 1)
-
 	go func() {
-
 		app.log.Info("start http server", slog.String("addr", ":8080"))
 		serverErr <- server.Start()
+	}()
+
+	fanoutCtx, stopFanout := context.WithCancel(context.Background())
+	defer stopFanout()
+	fanoutDone := make(chan struct{})
+	go func() {
+		defer close(fanoutDone)
+		app.log.Info("fanout start")
+		fanout.Start(fanoutCtx, processed)
 	}()
 
 	processorCtx, stopProcessor := context.WithCancel(context.Background())
 	defer stopProcessor()
 	processorDone := make(chan struct{})
-
 	go func() {
 		defer close(processorDone)
 
@@ -148,15 +198,21 @@ func (app *Application) Run(parentCtx context.Context) {
 
 	if batchWriterFailed {
 		stopProcessor()
+		stopFanout()
 	}
 
 	<-managerDone
-
 	close(updates)
 
 	<-processorDone
+	close(processed)
 
-	close(persist)
+	<-fanoutDone
+	close(postgresCh)
 
 	<-batchWriterDone
+
+	stopLatestWriter()
+	<-latestWriterDone
+
 }

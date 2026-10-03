@@ -15,16 +15,21 @@ func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	databaseURL := os.Getenv("DATABASE_URL")
-
 	if databaseURL == "" {
 		log.Error("DATABASE_URL is not set")
+		os.Exit(1)
+	}
+
+	redisAddr := os.Getenv("REDIS_ADDR")
+	if redisAddr == "" {
+		log.Error("REDIS_ADDR is not set")
 		os.Exit(1)
 	}
 
 	exchange1 := simulator.New("exchange1", "127.0.0.1:40101", log)
 	exchange2 := simulator.New("exchange2", "127.0.0.1:40102", log)
 
-	app := app.New(log, databaseURL, exchange1, exchange2)
+	app := app.New(log, databaseURL, redisAddr, exchange1, exchange2)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)
