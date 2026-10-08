@@ -20,7 +20,9 @@ func TestServer(t *testing.T) {
 		exists: true,
 	}
 
-	handler := New(store, slog.Default())
+	stats := fakePriceStats{}
+
+	handler := New(store, &stats, slog.Default())
 
 	server := NewServer(handler, ":8080")
 
@@ -67,7 +69,9 @@ func TestServer_MethodNotAllowed(t *testing.T) {
 		exists: true,
 	}
 
-	handler := New(store, slog.Default())
+	stats := fakePriceStats{}
+
+	handler := New(store, &stats, slog.Default())
 	server := NewServer(handler, ":8080")
 
 	req := httptest.NewRequest(

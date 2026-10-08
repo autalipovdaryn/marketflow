@@ -5,15 +5,14 @@ import (
 )
 
 type PriceStats struct {
-	Exchange domain.Exchange
-	Pair     domain.Pair
+	Exchange domain.Exchange `json:"exchange"`
+	Pair     domain.Pair     `json:"pair"`
 
-	Min   float64
-	Max   float64
-	Avg   float64
-	Count int
+	Min   float64 `json:"min"`
+	Max   float64 `json:"max"`
+	Avg   float64 `json:"avg"`
+	Count int     `json:"count"`
 }
-
 type Aggregator struct {
 	history *History
 }

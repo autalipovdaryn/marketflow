@@ -101,6 +101,7 @@ func (app *Application) Run(parentCtx context.Context) {
 	store := market.New()
 	history := market.NewHistory(time.Minute)
 
+	aggregator := market.NewAggregator(history)
 	validator := processing.NewValidator(time.Second * 5)
 	deduplicator := processing.NewDeduplicator()
 
@@ -113,7 +114,7 @@ func (app *Application) Run(parentCtx context.Context) {
 		manager.Register(exchange)
 	}
 
-	handler := http.New(store, app.log)
+	handler := http.New(store, aggregator, app.log)
 	server := http.NewServer(handler, ":8080")
 
 	managerCtx, stopManager := context.WithCancel(ctx)

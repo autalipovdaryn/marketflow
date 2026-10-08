@@ -42,10 +42,8 @@ func (s *Server) Shutdown() error {
 func (s *Server) router() *http.ServeMux {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc(
-		"GET /api/v1/prices/{exchange}/{pair}",
-		s.handler.GetPrice,
-	)
+	mux.HandleFunc("GET /api/v1/prices/{exchange}/{pair}", s.handler.GetPrice)
+	mux.HandleFunc("GET /api/v1/prices/{exchange}/{pair}/stats", s.handler.getPriceStats)
 
 	return mux
 }
