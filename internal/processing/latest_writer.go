@@ -29,11 +29,7 @@ type LatestWriter struct {
 	mu sync.Mutex
 }
 
-func NewLatestWriter(
-	sink LatestPriceSink,
-	retryInterval time.Duration,
-	log *slog.Logger,
-) *LatestWriter {
+func NewLatestWriter(sink LatestPriceSink, retryInterval time.Duration, log *slog.Logger) *LatestWriter {
 	return &LatestWriter{
 		log:           log,
 		sink:          sink,
