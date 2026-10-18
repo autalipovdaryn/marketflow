@@ -1,15 +1,40 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/market"
 )
+
+type fakeHistoryProvider struct {
+	updates []domain.PriceUpdate
+	err     error
+
+	gotExchange domain.Exchange
+	gotPair     domain.Pair
+	gotFrom     time.Time
+	gotTo       time.Time
+
+	called bool
+}
+
+func (f *fakeHistoryProvider) History(ctx context.Context, exchange domain.Exchange, pair domain.Pair, from time.Time, to time.Time) ([]domain.PriceUpdate, error) {
+	f.called = true
+	f.gotExchange = exchange
+	f.gotPair = pair
+	f.gotFrom = from
+	f.gotTo = to
+
+	return f.updates, f.err
+}
 
 type fakePriceStats struct {
 	stats market.PriceStats
@@ -35,6 +60,350 @@ func (f *fakeStore) Get(exchange domain.Exchange, pair domain.Pair) (domain.Pric
 	return f.update, f.exists
 }
 
+func TestGetPriceHistory_Empty(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+
+	history := &fakeHistoryProvider{
+		updates: make([]domain.PriceUpdate, 0),
+		err:     nil,
+	}
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/history?from=2026-10-14T10:00:00Z&to=2026-10-14T11:00:00Z", nil)
+	req.SetPathValue("exchange", "exchange1")
+	req.SetPathValue("pair", "BTCUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("got status %d; want %d", rec.Code, http.StatusOK)
+	}
+
+	if contentType := rec.Header().Get("Content-Type"); contentType != "application/json" {
+		t.Errorf(
+			"got Content-Type %q; want %q",
+			contentType,
+			"application/json",
+		)
+	}
+
+	got := make([]domain.PriceUpdate, 0)
+
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	if len(got) != 0 {
+		t.Errorf("got %v; want %v", len(got), 0)
+	}
+
+	if got == nil {
+		t.Errorf("got %v; want %v", got, history.updates)
+	}
+}
+
+func TestGetPriceHistory_MissingFrom(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+
+	history := &fakeHistoryProvider{
+		updates: make([]domain.PriceUpdate, 0),
+		err:     nil,
+	}
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/history?to=2026-10-14T11:00:00Z", nil)
+	req.SetPathValue("exchange", "exchange1")
+	req.SetPathValue("pair", "BTCUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
+	}
+
+}
+
+func TestGetPriceHistory_MissingTo(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+
+	history := &fakeHistoryProvider{
+		updates: make([]domain.PriceUpdate, 0),
+		err:     nil,
+	}
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/history?from=2026-10-14T10:00:00Z", nil)
+	req.SetPathValue("exchange", "exchange1")
+	req.SetPathValue("pair", "BTCUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
+	}
+
+}
+
+func TestGetPriceHistory_InvalidFrom(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+
+	history := &fakeHistoryProvider{
+		updates: make([]domain.PriceUpdate, 0),
+		err:     nil,
+	}
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/history?from=2026-10-1410:00:0&to=2026-10-14T11:00:00Z", nil)
+	req.SetPathValue("exchange", "exchange1")
+	req.SetPathValue("pair", "BTCUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestGetPriceHistory_InvalidTo(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+
+	history := &fakeHistoryProvider{
+		updates: make([]domain.PriceUpdate, 0),
+		err:     nil,
+	}
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/history?from=2026-10-14T10:00:00Z&to=2026-10-1411:00:0", nil)
+	req.SetPathValue("exchange", "exchange1")
+	req.SetPathValue("pair", "BTCUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestGetPriceHistory_FromAfterTo(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+
+	history := &fakeHistoryProvider{
+		updates: make([]domain.PriceUpdate, 0),
+		err:     nil,
+	}
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/history?from=2026-10-14T11:00:00Z&to=2026-10-14T10:00:00Z", nil)
+	req.SetPathValue("exchange", "exchange1")
+	req.SetPathValue("pair", "BTCUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestGetPriceHistory_ProviderError(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+
+	history := &fakeHistoryProvider{
+		updates: make([]domain.PriceUpdate, 0),
+		err:     errors.New("provider error"),
+	}
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/history?from=2026-10-14T10:00:00Z&to=2026-10-14T11:00:00Z", nil)
+	req.SetPathValue("exchange", "exchange1")
+	req.SetPathValue("pair", "BTCUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("got status %d; want %d", rec.Code, http.StatusInternalServerError)
+	}
+}
+
+func TestGetPriceHistory_PassesCorrectArguments(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+	history := &fakeHistoryProvider{
+		updates: make([]domain.PriceUpdate, 0),
+	}
+
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/prices/{exchange}/{pair}/history?from=2026-10-14T10:00:00Z&to=2026-10-14T11:00:00Z",
+		nil,
+	)
+
+	req.SetPathValue("exchange", "exchange2")
+	req.SetPathValue("pair", "ETHUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got status %d; want %d", rec.Code, http.StatusOK)
+	}
+
+	if !history.called {
+		t.Fatal("history provider was not called")
+	}
+
+	if history.gotExchange != "exchange2" {
+		t.Errorf(
+			"got exchange %q; want %q",
+			history.gotExchange,
+			"exchange2",
+		)
+	}
+
+	if history.gotPair != "ETHUSDT" {
+		t.Errorf(
+			"got pair %q; want %q",
+			history.gotPair,
+			"ETHUSDT",
+		)
+	}
+
+	wantFrom, _ := time.Parse(
+		time.RFC3339,
+		"2026-10-14T10:00:00Z",
+	)
+
+	wantTo, _ := time.Parse(
+		time.RFC3339,
+		"2026-10-14T11:00:00Z",
+	)
+
+	if !history.gotFrom.Equal(wantFrom) {
+		t.Errorf(
+			"got from %v; want %v",
+			history.gotFrom,
+			wantFrom,
+		)
+	}
+
+	if !history.gotTo.Equal(wantTo) {
+		t.Errorf(
+			"got to %v; want %v",
+			history.gotTo,
+			wantTo,
+		)
+	}
+}
+
+func TestGetPriceHistory_OK(t *testing.T) {
+	store := &fakeStore{}
+	stats := &fakePriceStats{}
+
+	baseTime := time.Date(
+		2026, 10, 14,
+		10, 15, 0, 0,
+		time.UTC,
+	)
+
+	history := &fakeHistoryProvider{
+		updates: []domain.PriceUpdate{
+			{
+				Exchange:  "exchange1",
+				Pair:      "BTCUSDT",
+				Price:     100000,
+				Timestamp: baseTime,
+			},
+			{
+				Exchange:  "exchange1",
+				Pair:      "BTCUSDT",
+				Price:     100100,
+				Timestamp: baseTime.Add(time.Minute),
+			},
+		},
+	}
+
+	handler := New(store, stats, history, slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/history?from=2026-10-14T10:00:00Z&to=2026-10-14T11:00:00Z", nil)
+	req.SetPathValue("exchange", "exchange1")
+	req.SetPathValue("pair", "BTCUSDT")
+
+	rec := httptest.NewRecorder()
+
+	handler.GetPriceHistory(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("got status %d; want %d", rec.Code, http.StatusOK)
+	}
+
+	if contentType := rec.Header().Get("Content-Type"); contentType != "application/json" {
+		t.Errorf(
+			"got Content-Type %q; want %q",
+			contentType,
+			"application/json",
+		)
+	}
+
+	got := make([]domain.PriceUpdate, 0)
+
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	if len(got) != len(history.updates) {
+		t.Fatalf(
+			"got %d updates; want %d",
+			len(got),
+			len(history.updates),
+		)
+	}
+
+	if got == nil {
+		t.Errorf("got %v; want %v", got, history.updates)
+	}
+
+	for i := range got {
+		if got[i].Exchange != history.updates[i].Exchange {
+			t.Errorf("got %v; want %v", got[i].Exchange, history.updates[i].Exchange)
+		}
+
+		if got[i].Pair != history.updates[i].Pair {
+			t.Errorf("got %v; want %v", got[i].Pair, history.updates[i].Pair)
+		}
+
+		if got[i].Price != history.updates[i].Price {
+			t.Errorf("got %v; want %v", got[i].Price, history.updates[i].Price)
+		}
+
+		if !got[i].Timestamp.Equal(history.updates[i].Timestamp) {
+			t.Errorf("got %v; want %v", got[i].Timestamp, history.updates[i].Timestamp)
+		}
+	}
+
+}
+
 func TestGetPriceStats_OK(t *testing.T) {
 	store := &fakeStore{}
 
@@ -51,7 +420,8 @@ func TestGetPriceStats_OK(t *testing.T) {
 		ok: true,
 	}
 
-	handler := New(store, stats, slog.Default())
+	history := &fakeHistoryProvider{}
+	handler := New(store, stats, history, slog.Default())
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/stats", nil)
 
@@ -101,8 +471,8 @@ func TestGetPriceStats_NotFound(t *testing.T) {
 		},
 		ok: false,
 	}
-
-	handler := New(store, stats, slog.Default())
+	history := &fakeHistoryProvider{}
+	handler := New(store, stats, history, slog.Default())
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/prices/{exchange}/{pair}/stats", nil)
 
@@ -135,7 +505,8 @@ func TestGetPriceStats_BadRequest(t *testing.T) {
 		ok: true,
 	}
 
-	handler := New(store, stats, slog.Default())
+	history := &fakeHistoryProvider{}
+	handler := New(store, stats, history, slog.Default())
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -171,7 +542,8 @@ func TestGetPriceStats_SeparateMarkets(t *testing.T) {
 		ok: true,
 	}
 
-	handler := New(store, stats, slog.Default())
+	history := &fakeHistoryProvider{}
+	handler := New(store, stats, history, slog.Default())
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -223,7 +595,8 @@ func TestGetPrice(t *testing.T) {
 
 	stats := &fakePriceStats{}
 
-	handler := New(store, stats, slog.Default())
+	history := &fakeHistoryProvider{}
+	handler := New(store, stats, history, slog.Default())
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -273,7 +646,8 @@ func TestGetPriceNotFound(t *testing.T) {
 
 	stats := &fakePriceStats{}
 
-	handler := New(store, stats, slog.Default())
+	history := &fakeHistoryProvider{}
+	handler := New(store, stats, history, slog.Default())
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -309,7 +683,8 @@ func TestGetPriceMissingPair(t *testing.T) {
 
 	stats := &fakePriceStats{}
 
-	handler := New(store, stats, slog.Default())
+	history := &fakeHistoryProvider{}
+	handler := New(store, stats, history, slog.Default())
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -345,7 +720,8 @@ func TestGetPriceMissingExchange(t *testing.T) {
 
 	stats := &fakePriceStats{}
 
-	handler := New(store, stats, slog.Default())
+	history := &fakeHistoryProvider{}
+	handler := New(store, stats, history, slog.Default())
 
 	req := httptest.NewRequest(
 		http.MethodGet,

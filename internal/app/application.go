@@ -114,7 +114,7 @@ func (app *Application) Run(parentCtx context.Context) {
 		manager.Register(exchange)
 	}
 
-	handler := http.New(store, aggregator, app.log)
+	handler := http.New(store, aggregator, postgresRepo, app.log)
 	server := http.NewServer(handler, ":8080")
 
 	managerCtx, stopManager := context.WithCancel(ctx)
