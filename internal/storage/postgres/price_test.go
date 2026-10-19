@@ -89,6 +89,150 @@ func setupRepository(t *testing.T) (
 	return ctx, cancel, repo, pool
 }
 
+func TestRepository_History_Limit(t *testing.T) {
+	ctx, cancel, repo, pool := setupRepository(t)
+	defer cancel()
+
+	t.Cleanup(func() {
+		pool.Close()
+	})
+	t.Cleanup(func() {
+		_, err := pool.Exec(
+			context.Background(),
+			"TRUNCATE TABLE price_updates RESTART IDENTITY;",
+		)
+		if err != nil {
+			t.Errorf("cleanup database: %v", err)
+		}
+	})
+
+	baseTime := time.Date(
+		2026, 9, 21,
+		12, 0, 0, 0,
+		time.UTC,
+	)
+
+	updates := []domain.PriceUpdate{
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 100, Timestamp: baseTime},
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 101, Timestamp: baseTime.Add(time.Second)},
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 102, Timestamp: baseTime.Add(2 * time.Second)},
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 103, Timestamp: baseTime.Add(3 * time.Second)},
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 104, Timestamp: baseTime.Add(4 * time.Second)},
+	}
+
+	for _, update := range updates {
+		if _, err := pool.Exec(
+			ctx,
+			`INSERT INTO price_updates (exchange, pair, price, event_time)
+			 VALUES ($1, $2, $3, $4);`,
+			update.Exchange,
+			update.Pair,
+			update.Price,
+			update.Timestamp,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := repo.History(
+		ctx,
+		"exchange1",
+		"BTCUSDT",
+		baseTime,
+		baseTime.Add(4*time.Second),
+		2,
+		0,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := []domain.PriceUpdate{
+		updates[0],
+		updates[1],
+	}
+
+	if len(got) != len(expected) {
+		t.Fatalf("got %d updates; want %d", len(got), len(expected))
+	}
+
+	for i := range expected {
+		assertPriceUpdateEqual(t, got[i], expected[i])
+	}
+}
+
+func TestRepository_History_Offset(t *testing.T) {
+	ctx, cancel, repo, pool := setupRepository(t)
+	defer cancel()
+
+	t.Cleanup(func() {
+		pool.Close()
+	})
+	t.Cleanup(func() {
+		_, err := pool.Exec(
+			context.Background(),
+			"TRUNCATE TABLE price_updates RESTART IDENTITY;",
+		)
+		if err != nil {
+			t.Errorf("cleanup database: %v", err)
+		}
+	})
+
+	baseTime := time.Date(
+		2026, 9, 21,
+		12, 0, 0, 0,
+		time.UTC,
+	)
+
+	updates := []domain.PriceUpdate{
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 100, Timestamp: baseTime},
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 101, Timestamp: baseTime.Add(time.Second)},
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 102, Timestamp: baseTime.Add(2 * time.Second)},
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 103, Timestamp: baseTime.Add(3 * time.Second)},
+		{Exchange: "exchange1", Pair: "BTCUSDT", Price: 104, Timestamp: baseTime.Add(4 * time.Second)},
+	}
+
+	for _, update := range updates {
+		if _, err := pool.Exec(
+			ctx,
+			`INSERT INTO price_updates (exchange, pair, price, event_time)
+			 VALUES ($1, $2, $3, $4);`,
+			update.Exchange,
+			update.Pair,
+			update.Price,
+			update.Timestamp,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := repo.History(
+		ctx,
+		"exchange1",
+		"BTCUSDT",
+		baseTime,
+		baseTime.Add(4*time.Second),
+		2,
+		2,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := []domain.PriceUpdate{
+		updates[2],
+		updates[3],
+	}
+
+	if len(got) != len(expected) {
+		t.Fatalf("got %d updates; want %d", len(got), len(expected))
+	}
+
+	for i := range expected {
+		assertPriceUpdateEqual(t, got[i], expected[i])
+	}
+}
+
 func TestRepository_History(t *testing.T) {
 
 	ctx, cancel, repo, pool := setupRepository(t)
@@ -146,8 +290,10 @@ func TestRepository_History(t *testing.T) {
 
 	from := baseTime.Add(-time.Second)
 	to := baseTime.Add(3 * time.Second)
+	limit := 100
+	offset := 0
 
-	resUpdates, err := repo.History(ctx, updates[0].Exchange, updates[0].Pair, from, to)
+	resUpdates, err := repo.History(ctx, updates[0].Exchange, updates[0].Pair, from, to, limit, offset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,8 +377,10 @@ func TestRepository_History_FiltersByMarket(t *testing.T) {
 
 	from := baseTime.Add(-time.Second)
 	to := baseTime.Add(3 * time.Second)
+	limit := 100
+	offset := 0
 
-	resUpdates, err := repo.History(ctx, updates[0].Exchange, updates[0].Pair, from, to)
+	resUpdates, err := repo.History(ctx, updates[0].Exchange, updates[0].Pair, from, to, limit, offset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,8 +465,10 @@ func TestRepository_History_FiltersByPeriod(t *testing.T) {
 
 	from := baseTime
 	to := baseTime.Add(time.Second)
+	limit := 100
+	offset := 0
 
-	resUpdates, err := repo.History(ctx, updates[0].Exchange, updates[0].Pair, from, to)
+	resUpdates, err := repo.History(ctx, updates[0].Exchange, updates[0].Pair, from, to, limit, offset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,8 +510,10 @@ func TestRepository_History_Empty(t *testing.T) {
 
 	from := time.Date(2026, 9, 21, 0, 0, 0, 0, time.UTC)
 	to := from.Add(time.Hour)
+	limit := 100
+	offset := 0
 
-	resUpdates, err := repo.History(ctx, "exchange1", "BTCUSDT", from, to)
+	resUpdates, err := repo.History(ctx, "exchange1", "BTCUSDT", from, to, limit, offset)
 	if err != nil {
 		t.Fatalf("History returned error: %v", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +22,15 @@ type StatsProvider interface {
 }
 
 type HistoryProvider interface {
-	History(ctx context.Context, exchange domain.Exchange, pair domain.Pair, from time.Time, to time.Time) ([]domain.PriceUpdate, error)
+	History(
+		ctx context.Context,
+		exchange domain.Exchange,
+		pair domain.Pair,
+		from time.Time,
+		to time.Time,
+		limit int,
+		offset int,
+	) ([]domain.PriceUpdate, error)
 }
 
 type Handler struct {
@@ -82,7 +91,41 @@ func (h *Handler) GetPriceHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updates, err := h.history.History(r.Context(), domain.Exchange(exchange), domain.Pair(pair), from, to)
+	limit := 100
+
+	if value := strings.TrimSpace(r.URL.Query().Get("limit")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			http.Error(w, "limit must be an integer", http.StatusBadRequest)
+			return
+		}
+
+		if parsed < 1 || parsed > 1000 {
+			http.Error(w, "limit must be between 1 and 1000", http.StatusBadRequest)
+			return
+		}
+
+		limit = parsed
+	}
+
+	offset := 0
+
+	if value := strings.TrimSpace(r.URL.Query().Get("offset")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			http.Error(w, "offset must be an integer", http.StatusBadRequest)
+			return
+		}
+
+		if parsed < 0 {
+			http.Error(w, "offset must be greater than or equal to 0", http.StatusBadRequest)
+			return
+		}
+
+		offset = parsed
+	}
+
+	updates, err := h.history.History(r.Context(), domain.Exchange(exchange), domain.Pair(pair), from, to, limit, offset)
 	if err != nil {
 		h.log.Error("get history error", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)

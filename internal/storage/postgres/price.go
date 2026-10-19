@@ -34,19 +34,29 @@ func (r *repository) WriteBatch(ctx context.Context, updates []domain.PriceUpdat
 	return nil
 }
 
-func (r *repository) History(ctx context.Context, exchange domain.Exchange, pair domain.Pair, from time.Time, to time.Time) ([]domain.PriceUpdate, error) {
+func (r *repository) History(
+	ctx context.Context,
+	exchange domain.Exchange,
+	pair domain.Pair,
+	from time.Time,
+	to time.Time,
+	limit int,
+	offset int,
+) ([]domain.PriceUpdate, error) {
 	const op = "storage.postgres.History"
 
 	stmt := `SELECT exchange, pair, price, event_time
-	FROM price_updates
-	WHERE exchange = $1
-  	AND pair = $2
-  	AND event_time >= $3
-  	AND event_time <= $4
-	ORDER BY event_time ASC;
+FROM price_updates
+WHERE exchange = $1
+  AND pair = $2
+  AND event_time >= $3
+  AND event_time <= $4
+ORDER BY event_time ASC, id ASC
+LIMIT $5
+OFFSET $6;
 	`
 
-	rows, err := r.pool.Query(ctx, stmt, exchange, pair, from, to)
+	rows, err := r.pool.Query(ctx, stmt, exchange, pair, from, to, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
