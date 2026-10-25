@@ -8,7 +8,6 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
-// TestEmulator_Name
 func TestEmulator_Name(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT"}, 100)
@@ -20,7 +19,6 @@ func TestEmulator_Name(t *testing.T) {
 	}
 }
 
-// TestEmulator_GeneratesUpdates
 func TestEmulator_GeneratesUpdates(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT"}, 100)
@@ -64,7 +62,6 @@ func TestEmulator_GeneratesUpdates(t *testing.T) {
 	}
 }
 
-// TestEmulator_UsesConfiguredPairs
 func TestEmulator_UsesConfiguredPairs(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT", "DOGEUSDT"}, 100)
@@ -123,7 +120,6 @@ func TestEmulator_UsesConfiguredPairs(t *testing.T) {
 	}
 }
 
-// TestEmulator_StopsOnContextCancel
 func TestEmulator_StopsOnContextCancel(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT", "DOGEUSDT"}, 100)
@@ -144,17 +140,13 @@ func TestEmulator_StopsOnContextCancel(t *testing.T) {
 	select {
 	case err := <-emulatorErr:
 		if err != nil {
-			t.Fatalf("got error: %v; want: nil", err)
+			t.Fatalf("got error: %v; want nil", err)
 		}
-	case <-done:
-
 	case <-time.After(time.Second):
 		t.Fatal("emulator did not stop by context")
-
 	}
 }
 
-// TestEmulator_InvalidRate
 func TestEmulator_InvalidRate(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT", "DOGEUSDT"}, 0)
@@ -181,7 +173,6 @@ func TestEmulator_InvalidRate(t *testing.T) {
 	}
 }
 
-// TestEmulator_EmptyPairs
 func TestEmulator_EmptyPairs(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{}, 100)

@@ -7,29 +7,37 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/autalipovdaryn/marketflow/internal/app"
+	application "github.com/autalipovdaryn/marketflow/internal/app"
+	"github.com/autalipovdaryn/marketflow/internal/config"
+	"github.com/autalipovdaryn/marketflow/internal/exchange/emulator"
 	"github.com/autalipovdaryn/marketflow/internal/exchange/simulator"
 )
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		log.Error("DATABASE_URL is not set")
+	cfg, err := config.Load()
+	if err != nil {
+		log.Error("load config", slog.Any("error", err))
 		os.Exit(1)
 	}
 
-	redisAddr := os.Getenv("REDIS_ADDR")
-	if redisAddr == "" {
-		log.Error("REDIS_ADDR is not set")
-		os.Exit(1)
+	var app *application.Application
+
+	switch cfg.Mode {
+	case "emulator":
+
+		emulator1 := emulator.New("emulator1", cfg.Emulator.Pairs, cfg.Emulator.Rate)
+		emulator2 := emulator.New("emulator2", cfg.Emulator.Pairs, cfg.Emulator.Rate)
+
+		app = application.New(log, cfg.DatabaseURL, cfg.RedisAddr, emulator1, emulator2)
+
+	case "simulator":
+		exchange1 := simulator.New("exchange1", "127.0.0.1:40101", log)
+		exchange2 := simulator.New("exchange2", "127.0.0.1:40102", log)
+
+		app = application.New(log, cfg.DatabaseURL, cfg.RedisAddr, exchange1, exchange2)
 	}
-
-	exchange1 := simulator.New("exchange1", "127.0.0.1:40101", log)
-	exchange2 := simulator.New("exchange2", "127.0.0.1:40102", log)
-
-	app := app.New(log, databaseURL, redisAddr, exchange1, exchange2)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)
