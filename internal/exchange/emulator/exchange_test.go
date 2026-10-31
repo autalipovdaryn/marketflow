@@ -2,11 +2,172 @@ package emulator
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
+
+// TestEmulator_GeneratedInitiallyZero
+func TestEmulator_GeneratedInitiallyZero(t *testing.T) {
+	name := "exchange1"
+	emulator := New(name, []domain.Pair{"BTCUSDT"}, 100)
+
+	if got := emulator.Generated(); got != 0 {
+		t.Errorf("got generated: %d; want: 0", got)
+	}
+}
+
+// TestEmulator_GeneratedIncrementsAfterSend
+func TestEmulator_GeneratedIncrementsAfterSend(t *testing.T) {
+	name := "exchange1"
+	emulator := New(name, []domain.Pair{"BTCUSDT"}, 100)
+	emulatorCtx, emulatorStop := context.WithCancel(context.Background())
+	defer emulatorStop()
+
+	updates := make(chan domain.PriceUpdate)
+	emulatorErr := make(chan error, 1)
+
+	go func() {
+		emulatorErr <- emulator.Start(emulatorCtx, updates)
+	}()
+
+	const wantGenerated uint64 = 3
+
+	for i := uint64(0); i < wantGenerated; i++ {
+		select {
+		case <-updates:
+		case <-time.After(time.Second):
+			t.Fatal("emulator did not send update")
+		}
+	}
+
+	emulatorStop()
+
+	select {
+	case err := <-emulatorErr:
+		if err != nil {
+			t.Fatalf("emulator returned error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("emulator did not stop")
+	}
+
+	if got := emulator.Generated(); got != wantGenerated {
+		t.Errorf("got generated: %d; want: %d", got, wantGenerated)
+	}
+}
+
+// TestEmulator_GeneratedDoesNotIncrementWhenSendBlocked
+func TestEmulator_GeneratedDoesNotIncrementWhenSendBlocked(t *testing.T) {
+	name := "exchange1"
+	emulator := New(name, []domain.Pair{"BTCUSDT"}, 1000)
+	emulatorCtx, emulatorStop := context.WithCancel(context.Background())
+	defer emulatorStop()
+
+	updates := make(chan domain.PriceUpdate)
+	emulatorErr := make(chan error, 1)
+
+	var wantGenerated uint64 = 0
+
+	go func() {
+		emulatorErr <- emulator.Start(emulatorCtx, updates)
+	}()
+
+	time.Sleep(20 * time.Millisecond)
+
+	emulatorStop()
+
+	select {
+	case err := <-emulatorErr:
+		if err != nil {
+			t.Fatalf("emulator returned error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("emulator did not stop")
+	}
+
+	gotGenerated := emulator.Generated()
+
+	if gotGenerated != wantGenerated {
+		t.Errorf("got generated: %d; want: %d", gotGenerated, wantGenerated)
+	}
+}
+
+// TestEmulator_GeneratedConcurrentRead
+func TestEmulator_GeneratedConcurrentRead(t *testing.T) {
+	name := "exchange1"
+	emulator := New(name, []domain.Pair{"BTCUSDT"}, 10000)
+	emulatorCtx, emulatorStop := context.WithCancel(context.Background())
+	defer emulatorStop()
+
+	updates := make(chan domain.PriceUpdate)
+	emulatorErr := make(chan error, 1)
+
+	go func() {
+		emulatorErr <- emulator.Start(emulatorCtx, updates)
+	}()
+
+	readerDone := make(chan struct{})
+
+	readerErr := make(chan error, 1)
+
+	go func() {
+		defer close(readerDone)
+
+		for i := 0; i < 100; i++ {
+			select {
+			case <-updates:
+			case <-time.After(time.Second):
+				readerErr <- errors.New("emulator did not send enough updates")
+				return
+			}
+		}
+		readerErr <- nil
+	}()
+
+	readCtx, stopRead := context.WithCancel(context.Background())
+	defer stopRead()
+	generatedReaderDone := make(chan struct{})
+
+	go func() {
+		defer close(generatedReaderDone)
+		for {
+			select {
+			case <-readCtx.Done():
+				return
+			default:
+				_ = emulator.Generated()
+			}
+		}
+	}()
+
+	<-readerDone
+
+	stopRead()
+
+	<-generatedReaderDone
+
+	if err := <-readerErr; err != nil {
+		t.Fatal(err)
+	}
+
+	emulatorStop()
+
+	select {
+	case err := <-emulatorErr:
+		if err != nil {
+			t.Fatalf("emulator returned error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("emulator did not stop")
+	}
+
+	if got := emulator.Generated(); got < 100 {
+		t.Errorf("got generated: %d; want at least: 100", got)
+	}
+}
 
 func TestEmulator_Name(t *testing.T) {
 	name := "exchange1"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"sync/atomic"
 	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
@@ -13,6 +14,8 @@ type Emulator struct {
 	name  string
 	pairs []domain.Pair
 	rate  int
+
+	generated atomic.Uint64
 }
 
 func New(name string, pairs []domain.Pair, rate int) *Emulator {
@@ -21,6 +24,10 @@ func New(name string, pairs []domain.Pair, rate int) *Emulator {
 		pairs: pairs,
 		rate:  rate,
 	}
+}
+
+func (e *Emulator) Generated() uint64 {
+	return e.generated.Load()
 }
 
 func (e *Emulator) Name() string {
@@ -62,6 +69,7 @@ func (e *Emulator) Start(ctx context.Context, updates chan<- domain.PriceUpdate)
 			case <-ctx.Done():
 				return nil
 			case updates <- update:
+				e.generated.Add(1)
 			}
 
 			i++
