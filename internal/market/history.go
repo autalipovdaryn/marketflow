@@ -67,7 +67,6 @@ func (h *History) Add(update domain.PriceUpdate) {
 }
 
 func (h *History) Get(exchange domain.Exchange, pair domain.Pair) []domain.PriceUpdate {
-
 	key := MarketKey{Exchange: exchange, Pair: pair}
 
 	h.mu.RLock()

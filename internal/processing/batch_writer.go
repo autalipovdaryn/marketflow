@@ -19,7 +19,6 @@ type BatchWriter struct {
 }
 
 func NewBatchWriter(sink PriceBatchSink, batchSize int, flushInterval time.Duration) (*BatchWriter, error) {
-
 	if sink == nil {
 		return nil, errors.New("sink is nil")
 	}

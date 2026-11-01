@@ -22,6 +22,9 @@ func main() {
 		os.Exit(1)
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	var app *application.Application
 
 	switch cfg.Mode {
@@ -32,6 +35,8 @@ func main() {
 
 		app = application.New(log, cfg.DatabaseURL, cfg.RedisAddr, emulator1, emulator2)
 
+		go emulator.Monitor(ctx, log, emulator1, emulator2)
+
 	case "simulator":
 		exchange1 := simulator.New("exchange1", "127.0.0.1:40101", log)
 		exchange2 := simulator.New("exchange2", "127.0.0.1:40102", log)
@@ -41,9 +46,6 @@ func main() {
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	go func() {
 		<-quit

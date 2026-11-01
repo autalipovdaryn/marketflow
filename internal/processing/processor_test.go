@@ -206,7 +206,6 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 	if u := <-persist; u != marker {
 		t.Fatalf("second persisted update = %+v; want %+v", u, marker)
 	}
-
 }
 
 func TestProcessor_NotDuplicateUpdates(t *testing.T) {

@@ -13,7 +13,6 @@ import (
 )
 
 func TestRedisRepository_SetGetData(t *testing.T) {
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	baseTime := time.Date(
@@ -71,11 +70,9 @@ func TestRedisRepository_SetGetData(t *testing.T) {
 	if !resUpdate.Timestamp.Equal(update.Timestamp) {
 		t.Fatalf("got: %v; Want: %v", resUpdate.Timestamp, update.Timestamp)
 	}
-
 }
 
 func TestRedisRepository_UnknownKey(t *testing.T) {
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -101,11 +98,9 @@ func TestRedisRepository_UnknownKey(t *testing.T) {
 	if ok {
 		t.Fatal("expected key to be missing")
 	}
-
 }
 
 func TestRedisRepository_SeparateExchanges(t *testing.T) {
-
 	baseTime := time.Date(
 		2026, 9, 21,
 		12, 0, 0, 0,
@@ -200,7 +195,6 @@ func TestRedisRepository_SeparateExchanges(t *testing.T) {
 	if !res2.Timestamp.Equal(update2.Timestamp) {
 		t.Fatalf("got: %v; Want: %v", res2.Timestamp, update2.Timestamp)
 	}
-
 }
 
 func newTestRepository(t *testing.T) (*repository, *redis.Client) {

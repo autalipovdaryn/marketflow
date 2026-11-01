@@ -13,7 +13,6 @@ import (
 // одинаковый pair на двух exchanges агрегируется независимо;
 
 func TestAggregator_OnePrice(t *testing.T) {
-
 	update := domain.PriceUpdate{
 		Exchange:  "exchange1",
 		Pair:      "BTCUSDT",
@@ -54,7 +53,6 @@ func TestAggregator_OnePrice(t *testing.T) {
 	if stats.Count != 1 {
 		t.Fatalf("got count %d; want 1", stats.Count)
 	}
-
 }
 
 func TestAggregator_MultiplePrices(t *testing.T) {
@@ -170,5 +168,4 @@ func TestAggregator_DifferentExchanges(t *testing.T) {
 	if update2.Price != stats2.Min || stats2.Min != stats2.Max || stats2.Max != stats2.Avg || stats2.Count != 1 {
 		t.Fatalf("do not aggregate data correctly; got %+v; want ", stats2)
 	}
-
 }

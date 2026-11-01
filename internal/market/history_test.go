@@ -107,7 +107,6 @@ func TestHistory_SeparateExchanges(t *testing.T) {
 	if updates[0] != update2 {
 		t.Errorf("got %v; want %v", updates[0], update2)
 	}
-
 }
 
 func TestHistory_RemovesExpiredUpdates(t *testing.T) {
@@ -140,7 +139,6 @@ func TestHistory_RemovesExpiredUpdates(t *testing.T) {
 	if updates[0] != update2 {
 		t.Errorf("got %v; want %v", updates[0], update2)
 	}
-
 }
 
 func TestHistory_KeepsUpdateOnWindowBoundary(t *testing.T) {

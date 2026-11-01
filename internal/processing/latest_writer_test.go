@@ -38,7 +38,6 @@ func (s *fakeLatestPriceSink) SetLatest(
 	ctx context.Context,
 	update domain.PriceUpdate,
 ) error {
-
 	select {
 	case s.started <- update:
 	case <-ctx.Done():

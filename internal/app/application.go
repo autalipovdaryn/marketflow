@@ -215,5 +215,4 @@ func (app *Application) Run(parentCtx context.Context) {
 
 	stopLatestWriter()
 	<-latestWriterDone
-
 }

@@ -34,6 +34,10 @@ func (e *Emulator) Name() string {
 	return e.name
 }
 
+func (e *Emulator) Rate() int {
+	return e.rate
+}
+
 func (e *Emulator) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
 	if e.rate <= 0 {
 		return errors.New("emulator rate must be greater than zero")

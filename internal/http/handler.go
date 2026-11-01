@@ -138,7 +138,6 @@ func (h *Handler) GetPriceHistory(w http.ResponseWriter, r *http.Request) {
 		h.log.Error("write response error", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 	}
-
 }
 
 func (h *Handler) getPriceStats(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +166,6 @@ func (h *Handler) getPriceStats(w http.ResponseWriter, r *http.Request) {
 		h.log.Error("write response error", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 	}
-
 }
 
 func (h *Handler) GetPrice(w http.ResponseWriter, r *http.Request) {

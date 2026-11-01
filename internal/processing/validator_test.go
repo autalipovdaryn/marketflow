@@ -146,5 +146,4 @@ func TestValidator_Validate(t *testing.T) {
 			}
 		})
 	}
-
 }

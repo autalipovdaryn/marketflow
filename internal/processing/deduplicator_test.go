@@ -40,7 +40,6 @@ func TestDeduplicator_DuplicateUpdates(t *testing.T) {
 	if !deduplicator.IsDuplicate(update) {
 		t.Fatal("did not detected duplicate")
 	}
-
 }
 
 func TestDeduplicator_NotDuplicateUpdates(t *testing.T) {
@@ -67,7 +66,6 @@ func TestDeduplicator_NotDuplicateUpdates(t *testing.T) {
 	if deduplicator.IsDuplicate(update2) {
 		t.Fatal("read new update like duplicate")
 	}
-
 }
 
 func TestDeduplicator_NotDuplicateUpdatesAfterChanging(t *testing.T) {
@@ -98,7 +96,6 @@ func TestDeduplicator_NotDuplicateUpdatesAfterChanging(t *testing.T) {
 	if deduplicator.IsDuplicate(update1) {
 		t.Fatal("read new update like duplicate")
 	}
-
 }
 
 func TestDeduplicator_SamePairsOnOtherExchanges(t *testing.T) {
@@ -125,7 +122,6 @@ func TestDeduplicator_SamePairsOnOtherExchanges(t *testing.T) {
 	if deduplicator.IsDuplicate(update2) {
 		t.Fatal("read new update like duplicate")
 	}
-
 }
 
 func TestDeduplicator_ConcurrentAccess(t *testing.T) {

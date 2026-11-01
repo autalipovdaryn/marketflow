@@ -138,7 +138,6 @@ func TestGetPriceHistory_MissingFrom(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
 	}
-
 }
 
 func TestGetPriceHistory_MissingTo(t *testing.T) {
@@ -162,7 +161,6 @@ func TestGetPriceHistory_MissingTo(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
 	}
-
 }
 
 func TestGetPriceHistory_InvalidFrom(t *testing.T) {
@@ -413,7 +411,6 @@ func TestGetPriceHistory_OK(t *testing.T) {
 			t.Errorf("got %v; want %v", got[i].Timestamp, history.updates[i].Timestamp)
 		}
 	}
-
 }
 
 func TestGetPriceStats_OK(t *testing.T) {
@@ -465,7 +462,6 @@ func TestGetPriceStats_OK(t *testing.T) {
 	if got != stats.stats {
 		t.Errorf("got %v; want %v", got, stats.stats)
 	}
-
 }
 
 func TestGetPriceStats_NotFound(t *testing.T) {
@@ -498,7 +494,6 @@ func TestGetPriceStats_NotFound(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("got status code %d; want %d", rec.Code, http.StatusNotFound)
 	}
-
 }
 
 func TestGetPriceStats_BadRequest(t *testing.T) {
@@ -536,7 +531,6 @@ func TestGetPriceStats_BadRequest(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
 	}
-
 }
 
 func TestGetPriceStats_SeparateMarkets(t *testing.T) {
@@ -758,7 +752,6 @@ func TestGetPriceMissingExchange(t *testing.T) {
 }
 
 func TestGetPriceHistory_DefaultPagination(t *testing.T) {
-
 	store := &fakeStore{}
 	stats := &fakePriceStats{}
 
@@ -786,7 +779,6 @@ func TestGetPriceHistory_DefaultPagination(t *testing.T) {
 	if history.gotOffset != 0 {
 		t.Errorf("got offset %d; want %d", history.gotOffset, 0)
 	}
-
 }
 
 // TestGetPriceHistory_CustomPagination
@@ -820,7 +812,6 @@ func TestGetPriceHistory_CustomPagination(t *testing.T) {
 	if history.gotOffset != 100 {
 		t.Errorf("got offset %d; want %d", history.gotOffset, 100)
 	}
-
 }
 
 // TestGetPriceHistory_InvalidLimit
@@ -917,7 +908,6 @@ func TestGetPriceHistory_InvalidOffset(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
 	}
-
 }
 
 // TestGetPriceHistory_NegativeOffset
@@ -942,5 +932,4 @@ func TestGetPriceHistory_NegativeOffset(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("got status %d; want %d", rec.Code, http.StatusBadRequest)
 	}
-
 }

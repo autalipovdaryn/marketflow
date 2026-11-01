@@ -234,7 +234,6 @@ func TestRepository_History_Offset(t *testing.T) {
 }
 
 func TestRepository_History(t *testing.T) {
-
 	ctx, cancel, repo, pool := setupRepository(t)
 	defer cancel()
 	t.Cleanup(func() {
@@ -319,7 +318,6 @@ func TestRepository_History(t *testing.T) {
 			expected[i],
 		)
 	}
-
 }
 
 func TestRepository_History_FiltersByMarket(t *testing.T) {
@@ -449,7 +447,6 @@ func TestRepository_History_FiltersByPeriod(t *testing.T) {
 	updates = append(updates, before, inside1, inside2, after)
 
 	for _, update := range updates {
-
 		if _, err := pool.Exec(
 			ctx,
 			`INSERT INTO price_updates (exchange, pair, price, event_time)
@@ -658,7 +655,6 @@ func TestRepository_WriteBatch(t *testing.T) {
 	if createdAt.IsZero() {
 		t.Fatal("created_at is zero")
 	}
-
 }
 
 func TestRepository_WriteBatchEmpty(t *testing.T) {
@@ -683,5 +679,4 @@ func TestRepository_WriteBatchEmpty(t *testing.T) {
 	if count != 0 {
 		t.Fatalf("got %d rows; want 0", count)
 	}
-
 }

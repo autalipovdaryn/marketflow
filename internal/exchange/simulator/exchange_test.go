@@ -48,7 +48,6 @@ func TestStartConnectionError(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("exchange.Start() did not return error")
 	}
-
 }
 
 func TestGracefulShutdown(t *testing.T) {

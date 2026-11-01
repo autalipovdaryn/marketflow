@@ -65,7 +65,6 @@ func TestManagerReconnect(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("manager did not stop")
 	}
-
 }
 
 type fakeExchange struct {
@@ -146,6 +145,7 @@ func (f *blockingExchange) Start(ctx context.Context, updates chan<- domain.Pric
 	<-ctx.Done()
 	return nil
 }
+
 func TestManagerWaitsForExchange(t *testing.T) {
 	updates := make(chan domain.PriceUpdate)
 
