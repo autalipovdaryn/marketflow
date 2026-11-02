@@ -58,6 +58,30 @@ func waitForExpectedUpdate(
 	t.Fatalf("timeout waiting for update %+v", expected)
 }
 
+func waitForProcessedTotal(
+	t *testing.T,
+	processor *Processor,
+	want uint64,
+) {
+	t.Helper()
+
+	deadline := time.Now().Add(time.Second)
+
+	for time.Now().Before(deadline) {
+		if got := processor.ProcessedTotal(); got == want {
+			return
+		}
+
+		time.Sleep(time.Millisecond)
+	}
+
+	t.Fatalf(
+		"timeout waiting for processed total: got %d; want %d",
+		processor.ProcessedTotal(),
+		want,
+	)
+}
+
 func TestProcessor_ValidUpdate(t *testing.T) {
 	update := domain.PriceUpdate{
 		Pair:      "BTCUSDT",
@@ -112,6 +136,59 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 
 	if u := <-persist; u != update {
 		t.Fatalf("got update %+v, want %+v", u, update)
+	}
+
+	waitForProcessedTotal(t, processor, 1)
+
+}
+
+func TestProcessor_InvalidUpdate(t *testing.T) {
+	invalid := domain.PriceUpdate{
+		Pair:      "invalid",
+		Exchange:  "update",
+		Price:     -100,
+		Timestamp: time.Now(),
+	}
+
+	store := market.New()
+	deduplicator := NewDeduplicator()
+	validator := NewValidator(5 * time.Second)
+	updates := make(chan domain.PriceUpdate)
+	persist := make(chan domain.PriceUpdate, 10)
+	history := market.NewHistory(time.Minute)
+
+	processor := New(
+		updates,
+		persist,
+		store,
+		history,
+		*validator,
+		deduplicator,
+		newTestLogger(),
+	)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go processor.Start(ctx)
+
+	updates <- invalid
+
+	marker := domain.PriceUpdate{
+		Pair:      "ETHUSDT",
+		Exchange:  "exchange1",
+		Price:     3000,
+		Timestamp: time.Now(),
+	}
+
+	updates <- marker
+
+	waitForExpectedUpdate(t, store, marker)
+
+	waitForProcessedTotal(t, processor, 1)
+
+	if _, ok := store.Get(invalid.Exchange, invalid.Pair); ok {
+		t.Fatal("invalid update was written to store")
 	}
 }
 
@@ -206,6 +283,8 @@ func TestProcessor_DuplicateUpdate(t *testing.T) {
 	if u := <-persist; u != marker {
 		t.Fatalf("second persisted update = %+v; want %+v", u, marker)
 	}
+
+	waitForProcessedTotal(t, processor, 2)
 }
 
 func TestProcessor_NotDuplicateUpdates(t *testing.T) {
@@ -287,6 +366,8 @@ func TestProcessor_NotDuplicateUpdates(t *testing.T) {
 	if historyUpdates[1] != update2 {
 		t.Fatalf("got second update %+v; want %+v", historyUpdates[1], update2)
 	}
+
+	waitForProcessedTotal(t, processor, 2)
 }
 
 func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
@@ -361,4 +442,6 @@ func TestProcessor_ContinuesAfterInvalidUpdate(t *testing.T) {
 	if u := <-persist; u != validUpdate {
 		t.Fatalf("got update %+v, want %+v", u, validUpdate)
 	}
+
+	waitForProcessedTotal(t, processor, 1)
 }

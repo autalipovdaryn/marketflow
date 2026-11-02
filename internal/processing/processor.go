@@ -3,6 +3,7 @@ package processing
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/market"
@@ -17,6 +18,8 @@ type Processor struct {
 	deduplicator *Deduplicator
 	validator    Validator
 	history      *market.History
+
+	processedTotal atomic.Uint64
 }
 
 func New(updates <-chan domain.PriceUpdate, processed chan<- domain.PriceUpdate, store *market.Store, history *market.History, validator Validator, deduplicator *Deduplicator, log *slog.Logger) *Processor {
@@ -29,6 +32,10 @@ func New(updates <-chan domain.PriceUpdate, processed chan<- domain.PriceUpdate,
 		deduplicator: deduplicator,
 		history:      history,
 	}
+}
+
+func (p *Processor) ProcessedTotal() uint64 {
+	return p.processedTotal.Load()
 }
 
 func (p *Processor) Start(ctx context.Context) {
@@ -71,6 +78,7 @@ func (p *Processor) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case p.processed <- update:
+				p.processedTotal.Add(1)
 			}
 		}
 	}

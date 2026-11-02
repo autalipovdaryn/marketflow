@@ -14,7 +14,7 @@ func Monitor(ctx context.Context, log *slog.Logger, emulators ...*Emulator) {
 	previousTime := time.Now()
 
 	for _, emulator := range emulators {
-		previous[emulator] = emulator.Generated()
+		previous[emulator] = emulator.GeneratedTotal()
 	}
 
 	for {
@@ -27,7 +27,7 @@ func Monitor(ctx context.Context, log *slog.Logger, emulators ...*Emulator) {
 
 			elapsed := now.Sub(previousTime).Seconds()
 			for _, emulator := range emulators {
-				current := emulator.Generated()
+				current := emulator.GeneratedTotal()
 				prev := previous[emulator]
 
 				rate := float64(current-prev) / elapsed

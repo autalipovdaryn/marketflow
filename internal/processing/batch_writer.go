@@ -3,6 +3,7 @@ package processing
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
@@ -16,6 +17,8 @@ type BatchWriter struct {
 	sink          PriceBatchSink
 	batchSize     int
 	flushInterval time.Duration
+
+	persistedTotal atomic.Uint64
 }
 
 func NewBatchWriter(sink PriceBatchSink, batchSize int, flushInterval time.Duration) (*BatchWriter, error) {
@@ -38,6 +41,10 @@ func NewBatchWriter(sink PriceBatchSink, batchSize int, flushInterval time.Durat
 	}, nil
 }
 
+func (w *BatchWriter) PersistedTotal() uint64 {
+	return w.persistedTotal.Load()
+}
+
 func (w *BatchWriter) Start(ctx context.Context, updates <-chan domain.PriceUpdate) error {
 	ticker := time.NewTicker(w.flushInterval)
 	defer ticker.Stop()
@@ -52,9 +59,13 @@ func (w *BatchWriter) Start(ctx context.Context, updates <-chan domain.PriceUpda
 		toWrite := make([]domain.PriceUpdate, len(batch))
 		copy(toWrite, batch)
 
+		count := uint64(len(toWrite))
+
 		if err := w.sink.WriteBatch(flushCtx, toWrite); err != nil {
 			return err
 		}
+
+		w.persistedTotal.Add(count)
 
 		batch = batch[:0]
 		return nil

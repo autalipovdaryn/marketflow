@@ -26,7 +26,7 @@ func New(name string, pairs []domain.Pair, rate int) *Emulator {
 	}
 }
 
-func (e *Emulator) Generated() uint64 {
+func (e *Emulator) GeneratedTotal() uint64 {
 	return e.generated.Load()
 }
 

@@ -45,10 +45,7 @@ type fakeBatchSink struct {
 	err     error
 }
 
-func (f *fakeBatchSink) WriteBatch(
-	ctx context.Context,
-	updates []domain.PriceUpdate,
-) error {
+func (f *fakeBatchSink) WriteBatch(ctx context.Context, updates []domain.PriceUpdate) error {
 	if f.err != nil {
 		return f.err
 	}
@@ -79,11 +76,7 @@ func (f *fakeBatchSink) Batches() [][]domain.PriceUpdate {
 	return result
 }
 
-func waitForBatches(
-	t *testing.T,
-	sink fakeBatchSinkInterface,
-	count int,
-) [][]domain.PriceUpdate {
+func waitForBatches(t *testing.T, sink fakeBatchSinkInterface, count int) [][]domain.PriceUpdate {
 	t.Helper()
 
 	deadline := time.Now().Add(time.Second)
@@ -106,11 +99,7 @@ func waitForBatches(
 func TestBatchWriter_FlushBySize(t *testing.T) {
 	sink := &fakeBatchSink{}
 
-	writer, err := NewBatchWriter(
-		sink,
-		3,
-		time.Hour,
-	)
+	writer, err := NewBatchWriter(sink, 3, time.Hour)
 	if err != nil {
 		t.Fatalf("NewBatchWriter() error = %v", err)
 	}
@@ -181,6 +170,103 @@ func TestBatchWriter_FlushBySize(t *testing.T) {
 	if len(batches) != 1 {
 		t.Fatalf("got %d batches after cancellation; want 1", len(batches))
 	}
+
+	if persisted := writer.PersistedTotal(); persisted != 3 {
+		t.Fatalf("got persisted: %d; want: 3", persisted)
+	}
+}
+
+func TestBatchWriter_MultipleSuccessfulFlushes(t *testing.T) {
+	sink := &fakeBatchSink{}
+
+	writer, err := NewBatchWriter(sink, 3, time.Second)
+	if err != nil {
+		t.Fatalf("NewBatchWriter() error = %v", err)
+	}
+
+	updates := make(chan domain.PriceUpdate)
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- writer.Start(context.Background(), updates)
+	}()
+
+	update1 := domain.PriceUpdate{
+		Exchange: "exchange1",
+		Pair:     "BTCUSDT",
+		Price:    100000,
+	}
+
+	update2 := domain.PriceUpdate{
+		Exchange: "exchange1",
+		Pair:     "BTCUSDT",
+		Price:    100100,
+	}
+
+	update3 := domain.PriceUpdate{
+		Exchange: "exchange1",
+		Pair:     "BTCUSDT",
+		Price:    100200,
+	}
+
+	updates <- update1
+	updates <- update2
+	updates <- update3
+
+	batches := waitForBatches(t, sink, 1)
+
+	if len(batches) != 1 {
+		t.Fatalf("got %d batches; want 1", len(batches))
+	}
+
+	if len(batches[0]) != 3 {
+		t.Fatalf("got batch size %d; want 3", len(batches[0]))
+	}
+
+	if batches[0][0] != update1 {
+		t.Fatalf("got first update %+v; want %+v", batches[0][0], update1)
+	}
+
+	if batches[0][1] != update2 {
+		t.Fatalf("got second update %+v; want %+v", batches[0][1], update2)
+	}
+
+	if batches[0][2] != update3 {
+		t.Fatalf("got third update %+v; want %+v", batches[0][2], update3)
+	}
+
+	updates <- update1
+	updates <- update2
+
+	close(updates)
+
+	err = <-done
+	if err != nil {
+		t.Fatalf("Start() error = %v; want nil", err)
+	}
+
+	batches = sink.Batches()
+
+	if len(batches) != 2 {
+		t.Fatalf("got %d batches; want 2", len(batches))
+	}
+
+	if len(batches[1]) != 2 {
+		t.Fatalf("got batch size %d; want 2", len(batches[1]))
+	}
+
+	if batches[1][0] != update1 {
+		t.Fatalf("got first update %+v; want %+v", batches[1][0], update1)
+	}
+
+	if batches[1][1] != update2 {
+		t.Fatalf("got second update %+v; want %+v", batches[1][1], update2)
+	}
+
+	if persisted := writer.PersistedTotal(); persisted != 5 {
+		t.Fatalf("got persisted: %d; want: 5", persisted)
+	}
 }
 
 func TestBatchWriter_FlushByInterval(t *testing.T) {
@@ -250,6 +336,10 @@ func TestBatchWriter_FlushByInterval(t *testing.T) {
 	if len(batches) != 1 {
 		t.Fatalf("got %d batches after cancellation; want 1", len(batches))
 	}
+
+	if persisted := writer.PersistedTotal(); persisted != 2 {
+		t.Fatalf("got persisted: %d; want: 2", persisted)
+	}
 }
 
 func TestBatchWriter_FlushOnChannelClose(t *testing.T) {
@@ -310,6 +400,10 @@ func TestBatchWriter_FlushOnChannelClose(t *testing.T) {
 
 	if batches[0][1] != update2 {
 		t.Fatalf("got second update %+v; want %+v", batches[0][1], update2)
+	}
+
+	if persisted := writer.PersistedTotal(); persisted != 2 {
+		t.Fatalf("got persisted: %d; want: 2", persisted)
 	}
 }
 
@@ -374,6 +468,10 @@ func TestBatchWriter_FlushOnContextCancel(t *testing.T) {
 	if batches[0][1] != update2 {
 		t.Fatalf("got second update %+v; want %+v", batches[0][1], update2)
 	}
+
+	if persisted := writer.PersistedTotal(); persisted != 2 {
+		t.Fatalf("got persisted: %d; want: 2", persisted)
+	}
 }
 
 func TestBatchWriter_ReturnsSinkError(t *testing.T) {
@@ -411,6 +509,11 @@ func TestBatchWriter_ReturnsSinkError(t *testing.T) {
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("Start() error = %v; want %v", err, wantErr)
 	}
+
+	if persisted := writer.PersistedTotal(); persisted != 0 {
+		t.Fatalf("got persisted: %d; want: 0", persisted)
+	}
+
 }
 
 func TestBatchWriter_DoesNotWriteEmptyBatch(t *testing.T) {
@@ -450,6 +553,10 @@ func TestBatchWriter_DoesNotWriteEmptyBatch(t *testing.T) {
 
 	if batches := sink.Batches(); len(batches) != 0 {
 		t.Fatalf("got %d batches after cancellation; want 0", len(batches))
+	}
+
+	if persisted := writer.PersistedTotal(); persisted != 0 {
+		t.Fatalf("got persisted: %d; want: 0", persisted)
 	}
 }
 
@@ -532,6 +639,10 @@ func TestBatchWriter_BatchIsNotMutatedAfterFlush(t *testing.T) {
 	err = <-done
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Start() error = %v; want %v", err, context.Canceled)
+	}
+
+	if persisted := writer.PersistedTotal(); persisted != 4 {
+		t.Fatalf("got persisted: %d; want: 4", persisted)
 	}
 }
 

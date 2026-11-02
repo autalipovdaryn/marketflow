@@ -14,7 +14,7 @@ func TestEmulator_GeneratedInitiallyZero(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT"}, 100)
 
-	if got := emulator.Generated(); got != 0 {
+	if got := emulator.GeneratedTotal(); got != 0 {
 		t.Errorf("got generated: %d; want: 0", got)
 	}
 }
@@ -54,7 +54,7 @@ func TestEmulator_GeneratedIncrementsAfterSend(t *testing.T) {
 		t.Fatal("emulator did not stop")
 	}
 
-	if got := emulator.Generated(); got != wantGenerated {
+	if got := emulator.GeneratedTotal(); got != wantGenerated {
 		t.Errorf("got generated: %d; want: %d", got, wantGenerated)
 	}
 }
@@ -88,7 +88,7 @@ func TestEmulator_GeneratedDoesNotIncrementWhenSendBlocked(t *testing.T) {
 		t.Fatal("emulator did not stop")
 	}
 
-	gotGenerated := emulator.Generated()
+	gotGenerated := emulator.GeneratedTotal()
 
 	if gotGenerated != wantGenerated {
 		t.Errorf("got generated: %d; want: %d", gotGenerated, wantGenerated)
@@ -138,7 +138,7 @@ func TestEmulator_GeneratedConcurrentRead(t *testing.T) {
 			case <-readCtx.Done():
 				return
 			default:
-				_ = emulator.Generated()
+				_ = emulator.GeneratedTotal()
 			}
 		}
 	}()
@@ -164,7 +164,7 @@ func TestEmulator_GeneratedConcurrentRead(t *testing.T) {
 		t.Fatal("emulator did not stop")
 	}
 
-	if got := emulator.Generated(); got < 100 {
+	if got := emulator.GeneratedTotal(); got < 100 {
 		t.Errorf("got generated: %d; want at least: 100", got)
 	}
 }
