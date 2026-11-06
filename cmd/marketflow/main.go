@@ -11,6 +11,7 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/config"
 	"github.com/autalipovdaryn/marketflow/internal/exchange/emulator"
 	"github.com/autalipovdaryn/marketflow/internal/exchange/simulator"
+	"github.com/autalipovdaryn/marketflow/internal/monitoring"
 )
 
 func main() {
@@ -33,15 +34,32 @@ func main() {
 		emulator1 := emulator.New("emulator1", cfg.Emulator.Pairs, cfg.Emulator.Rate)
 		emulator2 := emulator.New("emulator2", cfg.Emulator.Pairs, cfg.Emulator.Rate)
 
-		app = application.New(log, cfg.DatabaseURL, cfg.RedisAddr, emulator1, emulator2)
-
-		go emulator.Monitor(ctx, log, emulator1, emulator2)
+		app = application.New(
+			log,
+			cfg.DatabaseURL,
+			cfg.RedisAddr,
+			application.Options{
+				GeneratedCounters: []monitoring.GeneratedCounter{
+					emulator1,
+					emulator2,
+				},
+			},
+			emulator1,
+			emulator2,
+		)
 
 	case "simulator":
 		exchange1 := simulator.New("exchange1", "127.0.0.1:40101", log)
 		exchange2 := simulator.New("exchange2", "127.0.0.1:40102", log)
 
-		app = application.New(log, cfg.DatabaseURL, cfg.RedisAddr, exchange1, exchange2)
+		app = application.New(
+			log,
+			cfg.DatabaseURL,
+			cfg.RedisAddr,
+			application.Options{},
+			exchange1,
+			exchange2,
+		)
 	}
 
 	quit := make(chan os.Signal, 1)

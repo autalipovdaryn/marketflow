@@ -9,7 +9,66 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
-// TestEmulator_GeneratedInitiallyZero
+func TestEmulator_LowRateStillGenerates(t *testing.T) {
+	emulator := New(
+		"exchange1",
+		[]domain.Pair{"BTCUSDT"},
+		50,
+	)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	updates := make(chan domain.PriceUpdate)
+	emulatorErr := make(chan error, 1)
+
+	go func() {
+		emulatorErr <- emulator.Start(ctx, updates)
+	}()
+
+	select {
+	case update := <-updates:
+		if update.Pair != "BTCUSDT" {
+			t.Fatalf(
+				"got pair %s; want BTCUSDT",
+				update.Pair,
+			)
+		}
+
+		if update.Exchange != "exchange1" {
+			t.Fatalf(
+				"got exchange %s; want exchange1",
+				update.Exchange,
+			)
+		}
+
+		if update.Price <= 0 {
+			t.Fatalf(
+				"got price %f; want greater than zero",
+				update.Price,
+			)
+		}
+
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("emulator did not generate update at low rate")
+	}
+
+	cancel()
+
+	select {
+	case err := <-emulatorErr:
+		if err != nil {
+			t.Fatalf(
+				"emulator returned error: %v",
+				err,
+			)
+		}
+
+	case <-time.After(time.Second):
+		t.Fatal("emulator did not stop")
+	}
+}
+
 func TestEmulator_GeneratedInitiallyZero(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT"}, 100)
@@ -19,7 +78,6 @@ func TestEmulator_GeneratedInitiallyZero(t *testing.T) {
 	}
 }
 
-// TestEmulator_GeneratedIncrementsAfterSend
 func TestEmulator_GeneratedIncrementsAfterSend(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT"}, 100)
@@ -59,7 +117,6 @@ func TestEmulator_GeneratedIncrementsAfterSend(t *testing.T) {
 	}
 }
 
-// TestEmulator_GeneratedDoesNotIncrementWhenSendBlocked
 func TestEmulator_GeneratedDoesNotIncrementWhenSendBlocked(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT"}, 1000)
@@ -95,7 +152,6 @@ func TestEmulator_GeneratedDoesNotIncrementWhenSendBlocked(t *testing.T) {
 	}
 }
 
-// TestEmulator_GeneratedConcurrentRead
 func TestEmulator_GeneratedConcurrentRead(t *testing.T) {
 	name := "exchange1"
 	emulator := New(name, []domain.Pair{"BTCUSDT"}, 10000)

@@ -10,6 +10,8 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
+const pacingInterval = 10 * time.Millisecond
+
 type Emulator struct {
 	name  string
 	pairs []domain.Pair
@@ -38,7 +40,10 @@ func (e *Emulator) Rate() int {
 	return e.rate
 }
 
-func (e *Emulator) Start(ctx context.Context, updates chan<- domain.PriceUpdate) error {
+func (e *Emulator) Start(
+	ctx context.Context,
+	updates chan<- domain.PriceUpdate,
+) error {
 	if e.rate <= 0 {
 		return errors.New("emulator rate must be greater than zero")
 	}
@@ -47,38 +52,56 @@ func (e *Emulator) Start(ctx context.Context, updates chan<- domain.PriceUpdate)
 		return errors.New("emulator pairs must not be empty")
 	}
 
-	interval := time.Second / time.Duration(e.rate)
-	ticker := time.NewTicker(interval)
+	ticker := time.NewTicker(pacingInterval)
 	defer ticker.Stop()
 
-	i := 0
+	// Сколько сообщений в среднем необходимо генерировать
+	// за один pacing interval.
+	//
+	// rate=5000:
+	// 5000 * 0.01 = 50 messages/tick
+	//
+	// rate=50:
+	// 50 * 0.01 = 0.5 messages/tick
+	messagesPerTick :=
+		float64(e.rate) * pacingInterval.Seconds()
+
+	var accumulator float64
+	pairIndex := 0
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+
 		case <-ticker.C:
+			accumulator += messagesPerTick
 
-			pair := e.pairs[i]
-			price := 100_000.0 + rand.Float64()*1_000
-			timestamp := time.Now()
+			count := int(accumulator)
+			accumulator -= float64(count)
 
-			update := domain.PriceUpdate{
-				Pair:      pair,
-				Exchange:  domain.Exchange(e.name),
-				Price:     price,
-				Timestamp: timestamp,
-			}
-			select {
-			case <-ctx.Done():
-				return nil
-			case updates <- update:
-				e.generated.Add(1)
-			}
+			for i := 0; i < count; i++ {
+				pair := e.pairs[pairIndex]
 
-			i++
-			if i == len(e.pairs) {
-				i = 0
+				update := domain.PriceUpdate{
+					Pair:      pair,
+					Exchange:  domain.Exchange(e.name),
+					Price:     100_000.0 + rand.Float64()*1_000,
+					Timestamp: time.Now(),
+				}
+
+				select {
+				case <-ctx.Done():
+					return nil
+
+				case updates <- update:
+					e.generated.Add(1)
+				}
+
+				pairIndex++
+				if pairIndex == len(e.pairs) {
+					pairIndex = 0
+				}
 			}
 		}
 	}

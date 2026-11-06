@@ -9,6 +9,7 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/exchange"
 	"github.com/autalipovdaryn/marketflow/internal/http"
 	"github.com/autalipovdaryn/marketflow/internal/market"
+	"github.com/autalipovdaryn/marketflow/internal/monitoring"
 	"github.com/autalipovdaryn/marketflow/internal/processing"
 	"github.com/autalipovdaryn/marketflow/internal/storage/postgres"
 	redisstorage "github.com/autalipovdaryn/marketflow/internal/storage/redis"
@@ -17,15 +18,24 @@ import (
 )
 
 type Application struct {
-	log         *slog.Logger
-	exchanges   []exchange.Exchange
+	log       *slog.Logger
+	exchanges []exchange.Exchange
+
+	opts Options
+
 	databaseURL string
 	redisAddr   string
 }
 
-func New(log *slog.Logger, databaseURL string, redisAddr string, exchanges ...exchange.Exchange) *Application {
+type Options struct {
+	GeneratedCounters []monitoring.GeneratedCounter
+}
+
+func New(log *slog.Logger, databaseURL string, redisAddr string, opts Options, exchanges ...exchange.Exchange) *Application {
 	return &Application{
-		exchanges:   exchanges,
+		exchanges: exchanges,
+		opts:      opts,
+
 		log:         log,
 		databaseURL: databaseURL,
 		redisAddr:   redisAddr,
@@ -169,6 +179,17 @@ func (app *Application) Run(parentCtx context.Context) {
 		app.log.Info("processor start")
 		processor.Start(processorCtx)
 	}()
+
+	if len(app.opts.GeneratedCounters) > 0 {
+		monitor := monitoring.NewPipelineMonitor(
+			app.log,
+			processor,
+			batchWriter,
+			app.opts.GeneratedCounters...,
+		)
+
+		go monitor.Start(ctx)
+	}
 
 	select {
 	case <-ctx.Done():
