@@ -27,7 +27,6 @@ func NewHistory(window time.Duration) *History {
 		window:          window,
 	}
 }
-
 func (h *History) Add(update domain.PriceUpdate) {
 	key := MarketKey{
 		Exchange: update.Exchange,
@@ -47,23 +46,44 @@ func (h *History) Add(update domain.PriceUpdate) {
 		return
 	}
 
-	res := make([]domain.PriceUpdate, 0, len(h.updates[key])+1)
+	updates := h.updates[key]
 
-	for _, u := range h.updates[key] {
-		if u.Timestamp.Before(cutoff) {
-			continue
-		}
-
-		res = append(res, u)
-	}
-
-	res = append(res, update)
-
-	sort.Slice(res, func(i, j int) bool {
-		return res[i].Timestamp.Before(res[j].Timestamp)
+	// History is always sorted by timestamp.
+	//
+	// Find the first update that still belongs to the window.
+	firstValid := sort.Search(len(updates), func(i int) bool {
+		return !updates[i].Timestamp.Before(cutoff)
 	})
 
-	h.updates[key] = res
+	if firstValid > 0 {
+		updates = updates[firstValid:]
+	}
+
+	// Fast path:
+	// normal market-data updates usually arrive in timestamp order.
+	if len(updates) == 0 ||
+		!update.Timestamp.Before(updates[len(updates)-1].Timestamp) {
+
+		h.updates[key] = append(updates, update)
+		return
+	}
+
+	// Slow path:
+	// handle an out-of-order event while keeping history sorted.
+	insertAt := sort.Search(len(updates), func(i int) bool {
+		return !updates[i].Timestamp.Before(update.Timestamp)
+	})
+
+	updates = append(updates, domain.PriceUpdate{})
+
+	copy(
+		updates[insertAt+1:],
+		updates[insertAt:],
+	)
+
+	updates[insertAt] = update
+
+	h.updates[key] = updates
 }
 
 func (h *History) Get(exchange domain.Exchange, pair domain.Pair) []domain.PriceUpdate {

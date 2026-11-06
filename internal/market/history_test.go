@@ -8,6 +8,51 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 )
 
+func TestHistory_AddOutOfOrderKeepsSorted(t *testing.T) {
+	history := NewHistory(time.Minute)
+
+	base := time.Now()
+
+	history.Add(domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     100,
+		Timestamp: base,
+	})
+
+	history.Add(domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     300,
+		Timestamp: base.Add(2 * time.Second),
+	})
+
+	history.Add(domain.PriceUpdate{
+		Exchange:  "exchange1",
+		Pair:      "BTCUSDT",
+		Price:     200,
+		Timestamp: base.Add(time.Second),
+	})
+
+	got := history.Get("exchange1", "BTCUSDT")
+
+	if len(got) != 3 {
+		t.Fatalf("got %d updates; want 3", len(got))
+	}
+
+	if got[0].Price != 100 {
+		t.Fatalf("got first price %f; want 100", got[0].Price)
+	}
+
+	if got[1].Price != 200 {
+		t.Fatalf("got second price %f; want 200", got[1].Price)
+	}
+
+	if got[2].Price != 300 {
+		t.Fatalf("got third price %f; want 300", got[2].Price)
+	}
+}
+
 func TestHistory_Add(t *testing.T) {
 	update := domain.PriceUpdate{
 		Exchange:  "exchange1",
