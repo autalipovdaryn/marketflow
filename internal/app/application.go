@@ -42,6 +42,11 @@ func New(log *slog.Logger, databaseURL string, redisAddr string, opts Options, e
 	}
 }
 
+const (
+	batchSize     = 500
+	flushInterval = 10 * time.Second
+)
+
 func (app *Application) connectDB(ctx context.Context) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, app.databaseURL)
 	if err != nil {
@@ -99,7 +104,7 @@ func (app *Application) Run(parentCtx context.Context) {
 	postgresRepo := postgres.New(pool)
 	redisRepo := redisstorage.New(redisClient)
 
-	batchWriter, err := processing.NewBatchWriter(postgresRepo, 100, 10*time.Second)
+	batchWriter, err := processing.NewBatchWriter(postgresRepo, batchSize, flushInterval)
 	if err != nil {
 		app.log.Error("Batch Writer init error", slog.Any("error", err))
 		return
