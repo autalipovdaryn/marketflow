@@ -4,10 +4,15 @@ import (
 	"context"
 	"log/slog"
 	"sync/atomic"
+	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/market"
 )
+
+type LatencyRecorder interface {
+	Record(time.Duration)
+}
 
 type Processor struct {
 	log       *slog.Logger
@@ -20,6 +25,8 @@ type Processor struct {
 	history      *market.History
 
 	processedTotal atomic.Uint64
+
+	latencyRecorder LatencyRecorder
 }
 
 func New(updates <-chan domain.PriceUpdate, processed chan<- domain.PriceUpdate, store *market.Store, history *market.History, validator Validator, deduplicator *Deduplicator, log *slog.Logger) *Processor {
@@ -32,6 +39,10 @@ func New(updates <-chan domain.PriceUpdate, processed chan<- domain.PriceUpdate,
 		deduplicator: deduplicator,
 		history:      history,
 	}
+}
+
+func (p *Processor) SetLatencyRecorder(recorder LatencyRecorder) {
+	p.latencyRecorder = recorder
 }
 
 func (p *Processor) ProcessedTotal() uint64 {
@@ -47,6 +58,8 @@ func (p *Processor) Start(ctx context.Context) {
 			if !ok {
 				return
 			}
+
+			startedAt := time.Now()
 
 			if err := p.validator.Validate(update); err != nil {
 				p.log.Warn(
@@ -78,6 +91,9 @@ func (p *Processor) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case p.processed <- update:
+				if p.latencyRecorder != nil {
+					p.latencyRecorder.Record(time.Since(startedAt))
+				}
 				p.processedTotal.Add(1)
 			}
 		}

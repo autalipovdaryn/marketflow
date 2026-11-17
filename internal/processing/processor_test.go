@@ -9,6 +9,7 @@ import (
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/market"
+	"github.com/autalipovdaryn/marketflow/internal/monitoring"
 )
 
 func newTestLogger() *slog.Logger {
@@ -97,6 +98,8 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 	persist := make(chan domain.PriceUpdate, 10)
 	history := market.NewHistory(time.Minute)
 
+	latencyRecorder := monitoring.NewLatencyRecorder()
+
 	processor := New(
 		updates,
 		persist,
@@ -106,6 +109,8 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 		deduplicator,
 		newTestLogger(),
 	)
+
+	processor.SetLatencyRecorder(latencyRecorder)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -138,6 +143,10 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 		t.Fatalf("got update %+v, want %+v", u, update)
 	}
 
+	if samplesCount := latencyRecorder.Count(); samplesCount != 1 {
+		t.Fatalf("got samples count %d, want 1", samplesCount)
+	}
+
 	waitForProcessedTotal(t, processor, 1)
 
 }
@@ -157,6 +166,8 @@ func TestProcessor_InvalidUpdate(t *testing.T) {
 	persist := make(chan domain.PriceUpdate, 10)
 	history := market.NewHistory(time.Minute)
 
+	latencyRecorder := monitoring.NewLatencyRecorder()
+
 	processor := New(
 		updates,
 		persist,
@@ -166,6 +177,8 @@ func TestProcessor_InvalidUpdate(t *testing.T) {
 		deduplicator,
 		newTestLogger(),
 	)
+
+	processor.SetLatencyRecorder(latencyRecorder)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -189,6 +202,10 @@ func TestProcessor_InvalidUpdate(t *testing.T) {
 
 	if _, ok := store.Get(invalid.Exchange, invalid.Pair); ok {
 		t.Fatal("invalid update was written to store")
+	}
+
+	if samplesCount := latencyRecorder.Count(); samplesCount != 1 {
+		t.Fatalf("got samples count %d, want 1", samplesCount)
 	}
 }
 
