@@ -11,6 +11,7 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/exchange/emulator"
 	"github.com/autalipovdaryn/marketflow/internal/market"
+	"github.com/autalipovdaryn/marketflow/internal/monitoring"
 	"github.com/autalipovdaryn/marketflow/internal/processing"
 )
 
@@ -84,6 +85,8 @@ func main() {
 
 	deduplicator := processing.NewDeduplicator()
 
+	latencyRecorder := monitoring.NewLatencyRecorder()
+
 	processor := processing.New(
 		updates,
 		processed,
@@ -93,6 +96,8 @@ func main() {
 		deduplicator,
 		log,
 	)
+
+	processor.SetLatencyRecorder(latencyRecorder)
 
 	targetRate := *rate * 2
 	startedAt := time.Now()
@@ -243,6 +248,8 @@ func main() {
 			float64(targetRate) *
 			100
 
+	p50, p95, p99 := latencyRecorder.Percentiles()
+
 	log.Info(
 		"processor benchmark summary",
 		"target_rate", targetRate,
@@ -253,5 +260,10 @@ func main() {
 		"average_processed_rate", averageProcessedRate,
 		"generated_achievement_percent", generatedAchievement,
 		"processed_achievement_percent", processedAchievement,
+
+		"latency_samples", latencyRecorder.Count(),
+		"latency_p50", p50,
+		"latency_p95", p95,
+		"latency_p99", p99,
 	)
 }
