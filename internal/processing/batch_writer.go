@@ -19,6 +19,8 @@ type BatchWriter struct {
 	flushInterval time.Duration
 
 	persistedTotal atomic.Uint64
+
+	latencyRecorder LatencyRecorder
 }
 
 func NewBatchWriter(sink PriceBatchSink, batchSize int, flushInterval time.Duration) (*BatchWriter, error) {
@@ -41,6 +43,10 @@ func NewBatchWriter(sink PriceBatchSink, batchSize int, flushInterval time.Durat
 	}, nil
 }
 
+func (w *BatchWriter) SetLatencyRecorder(recorder LatencyRecorder) {
+	w.latencyRecorder = recorder
+}
+
 func (w *BatchWriter) PersistedTotal() uint64 {
 	return w.persistedTotal.Load()
 }
@@ -49,6 +55,7 @@ func (w *BatchWriter) Start(ctx context.Context, updates <-chan domain.PriceUpda
 	ticker := time.NewTicker(w.flushInterval)
 	defer ticker.Stop()
 
+	receivedAt := make([]time.Time, 0, w.batchSize)
 	batch := make([]domain.PriceUpdate, 0, w.batchSize)
 
 	flush := func(flushCtx context.Context) error {
@@ -65,9 +72,21 @@ func (w *BatchWriter) Start(ctx context.Context, updates <-chan domain.PriceUpda
 			return err
 		}
 
+		persistedAt := time.Now()
+
+		if w.latencyRecorder != nil {
+			for _, startedAt := range receivedAt {
+				w.latencyRecorder.Record(
+					persistedAt.Sub(startedAt),
+				)
+			}
+		}
+
 		w.persistedTotal.Add(count)
 
 		batch = batch[:0]
+		receivedAt = receivedAt[:0]
+
 		return nil
 	}
 
@@ -93,6 +112,7 @@ func (w *BatchWriter) Start(ctx context.Context, updates <-chan domain.PriceUpda
 				return flush(ctx)
 			}
 
+			receivedAt = append(receivedAt, time.Now())
 			batch = append(batch, update)
 
 			if len(batch) >= w.batchSize {

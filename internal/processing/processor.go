@@ -10,10 +10,6 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/market"
 )
 
-type LatencyRecorder interface {
-	Record(time.Duration)
-}
-
 type Processor struct {
 	log       *slog.Logger
 	updates   <-chan domain.PriceUpdate

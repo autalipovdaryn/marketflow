@@ -143,11 +143,11 @@ func TestProcessor_ValidUpdate(t *testing.T) {
 		t.Fatalf("got update %+v, want %+v", u, update)
 	}
 
+	waitForProcessedTotal(t, processor, 1)
+
 	if samplesCount := latencyRecorder.Count(); samplesCount != 1 {
 		t.Fatalf("got samples count %d, want 1", samplesCount)
 	}
-
-	waitForProcessedTotal(t, processor, 1)
 
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/autalipovdaryn/marketflow/internal/domain"
+	"github.com/autalipovdaryn/marketflow/internal/monitoring"
 )
 
 type fakeBatchSinkInterface interface {
@@ -99,10 +100,14 @@ func waitForBatches(t *testing.T, sink fakeBatchSinkInterface, count int) [][]do
 func TestBatchWriter_FlushBySize(t *testing.T) {
 	sink := &fakeBatchSink{}
 
+	latencyRecorder := monitoring.NewLatencyRecorder()
+
 	writer, err := NewBatchWriter(sink, 3, time.Hour)
 	if err != nil {
 		t.Fatalf("NewBatchWriter() error = %v", err)
 	}
+
+	writer.SetLatencyRecorder(latencyRecorder)
 
 	updates := make(chan domain.PriceUpdate)
 
@@ -174,15 +179,30 @@ func TestBatchWriter_FlushBySize(t *testing.T) {
 	if persisted := writer.PersistedTotal(); persisted != 3 {
 		t.Fatalf("got persisted: %d; want: 3", persisted)
 	}
+
+	if samplesCount := latencyRecorder.Count(); samplesCount != len(batches[0]) {
+		t.Fatalf("got samples count: %d; want: %d", samplesCount, len(batches[0]))
+	}
+
+	p50, p95, p99 := latencyRecorder.Percentiles()
+
+	if p50 <= 0 || p95 <= 0 || p99 <= 0 {
+		t.Fatal("expected positive latency")
+	}
+
 }
 
 func TestBatchWriter_MultipleSuccessfulFlushes(t *testing.T) {
 	sink := &fakeBatchSink{}
 
+	latencyRecorder := monitoring.NewLatencyRecorder()
+
 	writer, err := NewBatchWriter(sink, 3, time.Second)
 	if err != nil {
 		t.Fatalf("NewBatchWriter() error = %v", err)
 	}
+
+	writer.SetLatencyRecorder(latencyRecorder)
 
 	updates := make(chan domain.PriceUpdate)
 
@@ -267,10 +287,22 @@ func TestBatchWriter_MultipleSuccessfulFlushes(t *testing.T) {
 	if persisted := writer.PersistedTotal(); persisted != 5 {
 		t.Fatalf("got persisted: %d; want: 5", persisted)
 	}
+
+	if samplesCount := latencyRecorder.Count(); samplesCount != len(batches[0])+len(batches[1]) {
+		t.Fatalf("got samples count: %d; want: %d", samplesCount, len(batches[0])+len(batches[1]))
+	}
+
+	p50, p95, p99 := latencyRecorder.Percentiles()
+
+	if p50 <= 0 || p95 <= 0 || p99 <= 0 {
+		t.Fatal("expected positive latency")
+	}
 }
 
 func TestBatchWriter_FlushByInterval(t *testing.T) {
 	sink := &fakeBatchSink{}
+
+	latencyRecorder := monitoring.NewLatencyRecorder()
 
 	writer, err := NewBatchWriter(
 		sink,
@@ -280,6 +312,8 @@ func TestBatchWriter_FlushByInterval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBatchWriter() error = %v", err)
 	}
+
+	writer.SetLatencyRecorder(latencyRecorder)
 
 	updates := make(chan domain.PriceUpdate)
 
@@ -340,10 +374,22 @@ func TestBatchWriter_FlushByInterval(t *testing.T) {
 	if persisted := writer.PersistedTotal(); persisted != 2 {
 		t.Fatalf("got persisted: %d; want: 2", persisted)
 	}
+
+	if samplesCount := latencyRecorder.Count(); samplesCount != len(batches[0]) {
+		t.Fatalf("got samples count: %d; want: %d", samplesCount, len(batches[0]))
+	}
+
+	p50, p95, p99 := latencyRecorder.Percentiles()
+
+	if p50 <= 0 || p95 <= 0 || p99 <= 0 {
+		t.Fatal("expected positive latency")
+	}
 }
 
 func TestBatchWriter_FlushOnChannelClose(t *testing.T) {
 	sink := &fakeBatchSink{}
+
+	latencyRecorder := monitoring.NewLatencyRecorder()
 
 	writer, err := NewBatchWriter(
 		sink,
@@ -353,6 +399,8 @@ func TestBatchWriter_FlushOnChannelClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBatchWriter() error = %v", err)
 	}
+
+	writer.SetLatencyRecorder(latencyRecorder)
 
 	updates := make(chan domain.PriceUpdate)
 
@@ -405,10 +453,22 @@ func TestBatchWriter_FlushOnChannelClose(t *testing.T) {
 	if persisted := writer.PersistedTotal(); persisted != 2 {
 		t.Fatalf("got persisted: %d; want: 2", persisted)
 	}
+
+	if samplesCount := latencyRecorder.Count(); samplesCount != len(batches[0]) {
+		t.Fatalf("got samples count: %d; want: %d", samplesCount, len(batches[0]))
+	}
+
+	p50, p95, p99 := latencyRecorder.Percentiles()
+
+	if p50 <= 0 || p95 <= 0 || p99 <= 0 {
+		t.Fatal("expected positive latency")
+	}
 }
 
 func TestBatchWriter_FlushOnContextCancel(t *testing.T) {
 	sink := &fakeBatchSink{}
+
+	latencyRecorder := monitoring.NewLatencyRecorder()
 
 	writer, err := NewBatchWriter(
 		sink,
@@ -418,6 +478,8 @@ func TestBatchWriter_FlushOnContextCancel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBatchWriter() error = %v", err)
 	}
+
+	writer.SetLatencyRecorder(latencyRecorder)
 
 	updates := make(chan domain.PriceUpdate)
 
@@ -472,6 +534,17 @@ func TestBatchWriter_FlushOnContextCancel(t *testing.T) {
 	if persisted := writer.PersistedTotal(); persisted != 2 {
 		t.Fatalf("got persisted: %d; want: 2", persisted)
 	}
+
+	if samplesCount := latencyRecorder.Count(); samplesCount != len(batches[0]) {
+		t.Fatalf("got samples count: %d; want: %d", samplesCount, len(batches[0]))
+	}
+
+	p50, p95, p99 := latencyRecorder.Percentiles()
+
+	if p50 <= 0 || p95 <= 0 || p99 <= 0 {
+		t.Fatal("expected positive latency")
+	}
+
 }
 
 func TestBatchWriter_ReturnsSinkError(t *testing.T) {
@@ -481,6 +554,8 @@ func TestBatchWriter_ReturnsSinkError(t *testing.T) {
 		err: wantErr,
 	}
 
+	latencyRecorder := monitoring.NewLatencyRecorder()
+
 	writer, err := NewBatchWriter(
 		sink,
 		1,
@@ -489,6 +564,8 @@ func TestBatchWriter_ReturnsSinkError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBatchWriter() error = %v", err)
 	}
+
+	writer.SetLatencyRecorder(latencyRecorder)
 
 	updates := make(chan domain.PriceUpdate)
 
@@ -512,6 +589,10 @@ func TestBatchWriter_ReturnsSinkError(t *testing.T) {
 
 	if persisted := writer.PersistedTotal(); persisted != 0 {
 		t.Fatalf("got persisted: %d; want: 0", persisted)
+	}
+
+	if samplesCount := latencyRecorder.Count(); samplesCount != 0 {
+		t.Fatalf("got samples count: %d; want: %d", samplesCount, 0)
 	}
 
 }

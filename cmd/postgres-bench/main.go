@@ -11,6 +11,7 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/domain"
 	"github.com/autalipovdaryn/marketflow/internal/exchange/emulator"
 	"github.com/autalipovdaryn/marketflow/internal/market"
+	"github.com/autalipovdaryn/marketflow/internal/monitoring"
 	"github.com/autalipovdaryn/marketflow/internal/processing"
 	"github.com/autalipovdaryn/marketflow/internal/storage/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -145,6 +146,8 @@ func main() {
 
 	postgresRepo := postgres.New(pool)
 
+	latencyRecorder := monitoring.NewLatencyRecorder()
+
 	batchWriter, err := processing.NewBatchWriter(
 		postgresRepo,
 		*batchSize,
@@ -157,6 +160,8 @@ func main() {
 		)
 		os.Exit(1)
 	}
+
+	batchWriter.SetLatencyRecorder(latencyRecorder)
 
 	targetRate := *rate * 2
 	startedAt := time.Now()
@@ -364,6 +369,8 @@ func main() {
 			float64(targetRate) *
 			100
 
+	p50, p95, p99 := latencyRecorder.Percentiles()
+
 	log.Info(
 		"postgres benchmark summary",
 		"target_rate", targetRate,
@@ -377,5 +384,9 @@ func main() {
 		"generated_achievement_percent", generatedAchievement,
 		"processed_achievement_percent", processedAchievement,
 		"persisted_achievement_percent", persistedAchievement,
+		"latency_samples", latencyRecorder.Count(),
+		"persistence_latency_p50", p50,
+		"persistence_latency_p95", p95,
+		"persistence_latency_p99", p99,
 	)
 }
