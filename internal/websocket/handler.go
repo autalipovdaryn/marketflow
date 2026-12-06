@@ -35,10 +35,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer h.hub.Unregister(client)
 	defer conn.Close()
 
-	for {
-		_, _, err := conn.ReadMessage()
-		if err != nil {
-			return
-		}
+	if err := client.ReadPump(pongWait, maxMessageSize); err != nil {
+		h.log.Debug("websocket read pump stopped", "error", err)
 	}
 }
