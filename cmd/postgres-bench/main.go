@@ -47,7 +47,7 @@ func main() {
 
 	batchSize := flag.Int(
 		"batch-size",
-		100,
+		500,
 		"postgres batch size",
 	)
 
