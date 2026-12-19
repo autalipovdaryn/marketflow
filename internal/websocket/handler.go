@@ -42,7 +42,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	client := NewClient(conn)
 
-	h.hub.Register(client)
+	if !h.hub.Register(client) {
+		h.log.Debug("websocket registration rejected: hub is shutting down")
+		return
+	}
 	defer h.hub.Unregister(client)
 
 	ctx, cancel := context.WithCancel(r.Context())

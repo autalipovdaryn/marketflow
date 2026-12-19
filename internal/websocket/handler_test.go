@@ -1,8 +1,11 @@
 package websocket
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,6 +33,162 @@ func waitForHubCount(t *testing.T, hub *Hub, want int) {
 		hub.Count(),
 		want,
 	)
+}
+
+func TestHandler_ShutdownActiveConnections(t *testing.T) {
+	hub := NewHub()
+
+	log := slog.New(
+		slog.NewTextHandler(io.Discard, nil),
+	)
+
+	handler := NewHandler(hub, log)
+
+	const clientCount = 3
+
+	handlerDone := make(chan struct{}, clientCount)
+
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				handlerDone <- struct{}{}
+			}()
+
+			handler.ServeHTTP(w, r)
+		}),
+	)
+	defer server.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+
+	clients := make([]*websocket.Conn, 0, clientCount)
+
+	for range clientCount {
+		conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+		if err != nil {
+			t.Fatalf("dial websocket: %v", err)
+		}
+		defer conn.Close()
+
+		clients = append(clients, conn)
+	}
+
+	waitForHubCount(t, hub, clientCount)
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(
+		t.Context(),
+		time.Second,
+	)
+	defer shutdownCancel()
+
+	if err := hub.Shutdown(shutdownCtx); err != nil {
+		t.Fatalf("shutdown hub: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		time.Second,
+	)
+	defer cancel()
+
+	for i := range clientCount {
+		select {
+		case <-handlerDone:
+
+		case <-ctx.Done():
+			t.Fatalf("timeout waiting for handler %d", i)
+		}
+	}
+
+	for i, conn := range clients {
+		if err := conn.SetReadDeadline(
+			time.Now().Add(time.Second),
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		_, _, err := conn.ReadMessage()
+		if err == nil {
+			t.Fatalf("client %d: expected connection closure", i)
+		}
+
+		var netErr net.Error
+
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			t.Fatalf("client %d: connection was not closed", i)
+		}
+	}
+
+	if got := hub.Count(); got != 0 {
+		t.Fatalf("expected empty hub, got %d clients", got)
+	}
+}
+
+func TestHandler_RejectDuringShutdown(t *testing.T) {
+	hub := NewHub()
+
+	log := slog.New(
+		slog.NewTextHandler(io.Discard, nil),
+	)
+
+	handler := NewHandler(hub, log)
+
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		time.Second,
+	)
+	defer cancel()
+
+	if err := hub.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	handlerDone := make(chan struct{})
+
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer close(handlerDone)
+
+			handler.ServeHTTP(w, r)
+		}),
+	)
+	defer server.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial websocket: %v", err)
+	}
+	defer conn.Close()
+
+	if err := conn.SetReadDeadline(
+		time.Now().Add(time.Second),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err = conn.ReadMessage()
+	if err == nil {
+		t.Fatal("expected connection closure")
+	}
+
+	var netErr net.Error
+
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		t.Fatal("connection was not closed by server")
+	}
+
+	select {
+	case <-handlerDone:
+
+	case <-time.After(time.Second):
+		t.Fatal("handler did not stop")
+	}
+
+	if got := hub.Count(); got != 0 {
+		t.Fatalf("expected empty hub, got %d clients", got)
+	}
 }
 
 func TestHandler_Upgrade(t *testing.T) {
