@@ -73,4 +73,5 @@ func main() {
 
 	log.Info("marketflow started")
 	app.Run(ctx)
+	log.Info("application shutdown completed")
 }

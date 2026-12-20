@@ -44,9 +44,29 @@ func New(log *slog.Logger, databaseURL string, redisAddr string, opts Options, e
 }
 
 const (
-	batchSize     = 500
-	flushInterval = 10 * time.Second
+	batchSize                = 500
+	flushInterval            = 10 * time.Second
+	websocketShutdownTimeout = 5 * time.Second
 )
+
+func (app *Application) shutdownWebSocketHub(hub *websocket.Hub) {
+	wsHubShutdownCtx, wsHubShutdownCancel := context.WithTimeout(context.Background(), websocketShutdownTimeout)
+	defer wsHubShutdownCancel()
+
+	app.log.Info("shutting down websocket hub", slog.Int("active_clients", hub.Count()))
+
+	shutdownErr := hub.Shutdown(wsHubShutdownCtx)
+
+	if shutdownErr != nil {
+		app.log.Error(
+			"websocket hub shutdown failed",
+			slog.Any("error", shutdownErr),
+			slog.Int("remaining_clients", hub.Count()),
+		)
+	} else {
+		app.log.Info("websocket hub shutdown completed")
+	}
+}
 
 func (app *Application) connectDB(ctx context.Context) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, app.databaseURL)
@@ -221,10 +241,15 @@ func (app *Application) Run(parentCtx context.Context) {
 		}
 
 	}
+
+	app.log.Info("shutting down HTTP server")
 	if err := server.Shutdown(); err != nil {
 		app.log.Error("shutdown error", slog.Any("error", err))
 	}
 
+	app.shutdownWebSocketHub(wsHub)
+
+	app.log.Info("stopping exchange manager")
 	stopManager()
 
 	if batchWriterFailed {
