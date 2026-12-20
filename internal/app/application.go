@@ -13,6 +13,7 @@ import (
 	"github.com/autalipovdaryn/marketflow/internal/processing"
 	"github.com/autalipovdaryn/marketflow/internal/storage/postgres"
 	redisstorage "github.com/autalipovdaryn/marketflow/internal/storage/redis"
+	"github.com/autalipovdaryn/marketflow/internal/websocket"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -129,8 +130,11 @@ func (app *Application) Run(parentCtx context.Context) {
 		manager.Register(exchange)
 	}
 
+	wsHub := websocket.NewHub()
+	wsHandler := websocket.NewHandler(wsHub, app.log)
+
 	handler := http.New(store, aggregator, postgresRepo, app.log)
-	server := http.NewServer(handler, ":8080")
+	server := http.NewServer(wsHandler, handler, ":8080")
 
 	managerCtx, stopManager := context.WithCancel(ctx)
 	managerDone := make(chan struct{})

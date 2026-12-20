@@ -9,14 +9,17 @@ import (
 type Server struct {
 	srv     http.Server
 	handler *Handler
+
+	wsHandler http.Handler
 }
 
-func NewServer(handler *Handler, addr string) *Server {
+func NewServer(wsHandler http.Handler, handler *Handler, addr string) *Server {
 	s := &Server{
 		srv: http.Server{
 			Addr: addr,
 		},
-		handler: handler,
+		handler:   handler,
+		wsHandler: wsHandler,
 	}
 
 	s.srv.Handler = s.router()
@@ -45,6 +48,7 @@ func (s *Server) router() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/prices/{exchange}/{pair}", s.handler.GetPrice)
 	mux.HandleFunc("GET /api/v1/prices/{exchange}/{pair}/stats", s.handler.getPriceStats)
 	mux.HandleFunc("GET /api/v1/prices/{exchange}/{pair}/history", s.handler.GetPriceHistory)
+	mux.Handle("GET /api/v1/ws", s.wsHandler)
 
 	return mux
 }
